@@ -1,0 +1,222 @@
+# ruby_langfuse
+
+A Ruby SDK for [Langfuse](https://langfuse.com), the open source LLM engineering platform: tracing, prompt management,
+scores and datasets.
+
+Langfuse has SDKs for Python and JavaScript, and receives data from other languages by OpenTelemetry. This gem is built
+on OpenTelemetry in the same way as those SDKs, and uses the same names and environment variables where it can. It is a
+community project, not an official one.
+
+## Installation
+
+```sh
+bundle add ruby_langfuse
+```
+
+It needs Ruby 3.4 or newer.
+
+## Configuration
+
+Set the keys of your project in the environment:
+
+```sh
+export LANGFUSE_PUBLIC_KEY="pk-lf-..."
+export LANGFUSE_SECRET_KEY="sk-lf-..."
+export LANGFUSE_BASE_URL="https://cloud.langfuse.com" # or https://us.cloud.langfuse.com, or your own server
+```
+
+Or in Ruby, as in a Rails initializer:
+
+```ruby
+RubyLangfuse.configure do |config|
+  config.public_key = Rails.application.credentials.langfuse.public_key
+  config.secret_key = Rails.application.credentials.langfuse.secret_key
+  config.environment = Rails.env
+end
+```
+
+| Setting | Environment variable | Default |
+| --- | --- | --- |
+| `public_key` | `LANGFUSE_PUBLIC_KEY` | |
+| `secret_key` | `LANGFUSE_SECRET_KEY` | |
+| `base_url` | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` |
+| `environment` | `LANGFUSE_TRACING_ENVIRONMENT` | |
+| `release` | `LANGFUSE_RELEASE` | |
+| `tracing_enabled` | `LANGFUSE_TRACING_ENABLED` | `true` |
+| `sample_rate` | `LANGFUSE_SAMPLE_RATE` | `1.0` |
+| `timeout` | `LANGFUSE_TIMEOUT` | `5` seconds |
+| `flush_at` | `LANGFUSE_FLUSH_AT` | `512` spans |
+| `flush_interval` | `LANGFUSE_FLUSH_INTERVAL` | `5` seconds |
+| `prompt_cache_ttl` | `LANGFUSE_PROMPT_CACHE_DEFAULT_TTL_SECONDS` | `60` seconds |
+| `mask` | | |
+| `logger` | | warnings to standard error |
+| `tracer_provider`, `should_export_span` | | see [OpenTelemetry](#opentelemetry) |
+
+Without keys, or with `tracing_enabled = false`, the tracing methods still run your blocks but send nothing, which suits
+tests and development.
+
+## Tracing
+
+`observe` runs a block as a step of a trace, and returns the result of the block. Steps inside of it are nested.
+
+```ruby
+require "ruby_langfuse"
+
+answer = RubyLangfuse.observe("answer-question", as_type: :agent, input: question) do |agent|
+  documents = RubyLangfuse.observe("search", as_type: :retriever, input: question) do |retriever|
+    search(question).tap { |found| retriever.update(output: found) }
+  end
+
+  text = RubyLangfuse.observe("llm", as_type: :generation, model: "my-model", input: documents) do |generation|
+    response = call_the_model(documents)
+    generation.update(output: response.text, usage_details: { input: response.input_tokens,
+                                                              output: response.output_tokens })
+    response.text
+  end
+
+  agent.update(output: text)
+  text
+end
+```
+
+The types are `span` (the default), `generation`, `event`, `embedding`, `agent`, `tool`, `chain`, `retriever`,
+`guardrail` and `evaluator`. An exception marks the observation as failed, and is raised again.
+
+When a block does not fit, end the observation by hand:
+
+```ruby
+observation = RubyLangfuse.start_observation("job", input: { id: 1 })
+observation.start_observation("part").end
+observation.update(output: "done", metadata: { attempts: 2 }).end
+```
+
+### Users, sessions, tags and metadata
+
+```ruby
+RubyLangfuse.propagate_attributes(user_id: user.id, session_id: chat.id, tags: ["beta"], metadata: { plan: "pro" }) do
+  RubyLangfuse.observe("chat-turn") { reply }
+end
+```
+
+Every observation created in the block gets the attributes. Values have at most 200 characters.
+
+The current observation and these attributes belong to the current fiber. In a new thread, give the parent explicitly
+with `parent.observe("name") { ... }`, and call `propagate_attributes` again.
+
+### Trace ids
+
+Use an id of your application to find or continue a trace later:
+
+```ruby
+trace_id = RubyLangfuse.create_trace_id(seed: "order-42")
+RubyLangfuse.observe("process-order", trace_id: trace_id) { process }
+RubyLangfuse.trace_url(trace_id)
+```
+
+### Private data
+
+`mask` receives each input, output and metadata before it is sent:
+
+```ruby
+config.mask = ->(value) { value.is_a?(String) ? value.gsub(/\d{16}/, "[card]") : value }
+```
+
+It does not see error messages, or what is given to `propagate_attributes`.
+
+### Sending
+
+Data is sent by a thread, and the rest when the process ends. Where the process may be stopped or frozen before that, as
+in serverless functions, call `RubyLangfuse.flush`.
+
+## Prompts
+
+```ruby
+prompt = RubyLangfuse.get_prompt("greeting") # the version with the label "production"
+prompt.compile(name: "Ana")                  # "Hello {{name}}" becomes "Hello Ana"
+
+RubyLangfuse.get_prompt("greeting", label: "staging")
+RubyLangfuse.get_prompt("greeting", version: 3)
+RubyLangfuse.get_prompt("greeting", fallback: "Hi {{name}}") # when Langfuse cannot be reached
+```
+
+A chat prompt compiles to an array of `{ role:, content: }`. Placeholders receive arrays of messages:
+
+```ruby
+prompt.compile(name: "Ana", history: [{ role: "user", content: "Hi" }])
+```
+
+Pass the prompt to a generation to link them: `observe("llm", as_type: :generation, prompt: prompt)`.
+
+Prompts are kept in memory for 60 seconds. After that, the old one is still returned while a thread gets the new one.
+
+```ruby
+RubyLangfuse.create_prompt(name: "greeting", prompt: "Hello {{name}}", labels: ["production"])
+RubyLangfuse.update_prompt(name: "greeting", version: 3, new_labels: ["production"])
+```
+
+## Scores
+
+```ruby
+RubyLangfuse.observe("answer") do |observation|
+  observation.score(name: "relevance", value: 0.9)
+  observation.score_trace(name: "helpful", value: true, comment: "The user said thanks")
+end
+
+RubyLangfuse.create_score(name: "tone", value: "friendly", trace_id: trace_id)
+```
+
+## Datasets
+
+```ruby
+RubyLangfuse.create_dataset(name: "questions")
+RubyLangfuse.create_dataset_item(dataset_name: "questions", input: "2 + 2?", expected_output: "4")
+RubyLangfuse.dataset_items("questions").each { |item| puts item["input"] }
+```
+
+## Other endpoints
+
+`RubyLangfuse.api` calls any endpoint of the [API](https://api.reference.langfuse.com):
+
+```ruby
+RubyLangfuse.api.get("/api/public/v2/observations", traceId: trace_id)
+```
+
+Errors are subclasses of `RubyLangfuse::Error`, as `RubyLangfuse::NotFoundError` and `RubyLangfuse::ConnectionError`.
+
+## OpenTelemetry
+
+By default, the client has its own `TracerProvider` and does not touch the one of your application. To also send the LLM
+spans of other OpenTelemetry libraries, give it yours:
+
+```ruby
+OpenTelemetry::SDK.configure
+RubyLangfuse.configure { |config| config.tracer_provider = OpenTelemetry.tracer_provider }
+```
+
+Only the spans of this gem and the ones with `gen_ai.*` attributes go to Langfuse. `should_export_span` changes that:
+
+```ruby
+config.should_export_span = ->(span) { span.instrumentation_scope.name.start_with?("my_app") }
+```
+
+The spans of this gem also go to the other exporters of that provider. The provider decides the sampling, so
+`sample_rate` is not used.
+
+## What is not here yet
+
+Compared to the official SDKs: uploads of media, the experiment runner, propagation between services by baggage, and
+integrations with LLM libraries.
+
+## Development
+
+```sh
+bundle install
+bundle exec rake # tests and lint
+```
+
+To release, change `lib/ruby_langfuse/version.rb` and `CHANGELOG.md`, and run `bundle install` to update `Gemfile.lock`.
+When the new version reaches `master`, a workflow runs the tests, makes the release on GitHub and publishes the gem.
+
+## License
+
+[BSD-3-Clause](LICENSE)

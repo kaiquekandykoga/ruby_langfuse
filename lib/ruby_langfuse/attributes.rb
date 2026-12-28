@@ -1,0 +1,98 @@
+# frozen_string_literal: true
+
+require_relative "serializer"
+
+module RubyLangfuse
+  # The names that Langfuse gives to the attributes of spans, and how the fields of an observation become attributes.
+  # See https://langfuse.com/integrations/native/opentelemetry#property-mapping
+  module Attributes
+    TRACE_NAME = "langfuse.trace.name"
+    TRACE_TAGS = "langfuse.trace.tags"
+    TRACE_METADATA = "langfuse.trace.metadata"
+    USER_ID = "user.id"
+    SESSION_ID = "session.id"
+
+    TYPE = "langfuse.observation.type"
+    INPUT = "langfuse.observation.input"
+    OUTPUT = "langfuse.observation.output"
+    METADATA = "langfuse.observation.metadata"
+    LEVEL = "langfuse.observation.level"
+    STATUS_MESSAGE = "langfuse.observation.status_message"
+    MODEL = "langfuse.observation.model.name"
+    MODEL_PARAMETERS = "langfuse.observation.model.parameters"
+    USAGE_DETAILS = "langfuse.observation.usage_details"
+    COST_DETAILS = "langfuse.observation.cost_details"
+    COMPLETION_START_TIME = "langfuse.observation.completion_start_time"
+    PROMPT_NAME = "langfuse.observation.prompt.name"
+    PROMPT_VERSION = "langfuse.observation.prompt.version"
+
+    ENVIRONMENT = "langfuse.environment"
+    RELEASE = "langfuse.release"
+    VERSION = "langfuse.version"
+    AS_ROOT = "langfuse.internal.as_root"
+    IS_APP_ROOT = "langfuse.internal.is_app_root"
+
+    LEVELS = %w[DEBUG DEFAULT WARNING ERROR].freeze
+    MASK_FAILED = "<fully masked due to failed mask function>"
+
+    module_function
+
+    # Fields that are nil are left out, so that an update does not erase what was set before.
+    #
+    # @param mask [#call, nil]
+    # @return [Hash{String => Object}]
+    def build(mask: nil, input: nil, output: nil, metadata: nil, level: nil, status_message: nil, version: nil,
+              model: nil, model_parameters: nil, usage_details: nil, cost_details: nil, completion_start_time: nil,
+              prompt: nil)
+      {
+        INPUT => masked(input, mask),
+        OUTPUT => masked(output, mask),
+        # One JSON object, and not an attribute for each key: Langfuse decodes the values of such attributes only when
+        # they come from its Python and JavaScript SDKs.
+        METADATA => masked(metadata, mask),
+        LEVEL => level && level_name(level),
+        STATUS_MESSAGE => dump(status_message),
+        VERSION => dump(version),
+        MODEL => dump(model),
+        MODEL_PARAMETERS => dump(model_parameters),
+        USAGE_DETAILS => dump(usage_details),
+        COST_DETAILS => dump(cost_details),
+        COMPLETION_START_TIME => time(completion_start_time),
+        **prompt_link(prompt)
+      }.compact
+    end
+
+    # @return [Hash] what links a generation to the version of a prompt
+    def prompt_link(prompt)
+      return {} if prompt.nil? || prompt.fallback?
+
+      { PROMPT_NAME => prompt.name, PROMPT_VERSION => prompt.version }
+    end
+
+    def level_name(level)
+      name = level.to_s.upcase
+      return name if LEVELS.include?(name)
+
+      raise ArgumentError, "unknown level #{level.inspect}, expected one of #{LEVELS.join(", ")}"
+    end
+
+    def masked(value, mask)
+      return if value.nil?
+
+      dump(mask ? mask.call(value) : value)
+    rescue StandardError
+      MASK_FAILED
+    end
+    private_class_method :masked
+
+    def dump(value)
+      Serializer.dump(value) unless value.nil?
+    end
+    private_class_method :dump
+
+    def time(value)
+      value.is_a?(Time) ? Serializer.timestamp(value) : dump(value)
+    end
+    private_class_method :time
+  end
+end

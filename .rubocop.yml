@@ -1,0 +1,44 @@
+AllCops:
+  NewCops: enable
+  TargetRubyVersion: 3.4
+  SuggestExtensions: false
+  Exclude:
+    - "tmp/**/*"
+    - "vendor/**/*"
+
+Layout/LineLength:
+  Max: 120
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+Style/StringLiteralsInInterpolation:
+  EnforcedStyle: double_quotes
+
+# Code is documented where the reason is not obvious from the name.
+Style/Documentation:
+  Enabled: false
+
+Metrics/AbcSize:
+  Max: 25
+  Exclude:
+    - "test/**/*"
+Metrics/CyclomaticComplexity:
+  Max: 10
+Metrics/PerceivedComplexity:
+  Max: 10
+Metrics/MethodLength:
+  Max: 25
+Metrics/ClassLength:
+  Max: 200
+  Exclude:
+    - "test/**/*"
+# A block that is passed on would get the arguments of OpenTelemetry, which are not part of the API here.
+Style/ExplicitBlockArgument:
+  Enabled: false
+# "flush" tells whether it worked, but it is not a question.
+Naming/PredicateMethod:
+  Enabled: false
+# The fields of Langfuse are keyword arguments.
+Metrics/ParameterLists:
+  CountKeywordArgs: false
