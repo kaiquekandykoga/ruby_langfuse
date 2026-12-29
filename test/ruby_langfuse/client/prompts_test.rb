@@ -98,4 +98,44 @@ class PromptsTest < Test::Unit::TestCase
   def test_rejects_a_version_with_a_label
     assert_raise(ArgumentError) { new_client.get_prompt("greet", version: 1, label: "a") }
   end
+
+  def test_returns_the_fallback_at_once_after_a_failure
+    request = stub_request(:get, "#{BASE_URL}#{PATH}/greet?label=production").to_timeout
+    client = new_client
+    2.times { assert_true client.get_prompt("greet", fallback: "Hi").fallback? }
+
+    assert_requested request, times: 3
+  end
+
+  def test_tries_again_after_a_failure_without_a_fallback
+    request = stub_request(:get, "#{BASE_URL}#{PATH}/greet?label=production").to_timeout
+    client = new_client
+    client.get_prompt("greet", fallback: "Hi")
+    assert_raise(RubyLangfuse::ConnectionError) { client.get_prompt("greet") }
+
+    assert_requested request, times: 6
+  end
+
+  def test_compiles_chat_without_text_content
+    messages = [{ role: "assistant", content: nil, tool_calls: [] }, { role: "assistant", tool_calls: [] }]
+    prompt = RubyLangfuse::Prompt.fallback("chat", messages)
+
+    assert_equal messages, prompt.compile(who: "Bob")
+    assert_empty prompt.variables
+  end
+
+  def test_compiles_chat_with_parts
+    parts = [{ type: "text", text: "Hi {{name}}" },
+             { type: "image_url", image_url: { url: "https://{{host}}/a.png", size: 1 } }]
+    messages = [{ role: "user", content: parts }]
+    prompt = RubyLangfuse::Prompt.fallback("chat", messages)
+    original = Marshal.load(Marshal.dump(messages))
+
+    compiled = [{ type: "text", text: "Hi Ana" },
+                { type: "image_url", image_url: { url: "https://x.test/a.png", size: 1 } }]
+    assert_equal [{ role: "user", content: compiled }], prompt.compile(name: "Ana", host: "x.test")
+    assert_equal %w[name host], prompt.variables
+    assert_equal original, prompt.prompt
+    assert_equal original, messages
+  end
 end

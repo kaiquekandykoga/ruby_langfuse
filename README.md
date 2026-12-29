@@ -44,6 +44,7 @@ end
 | `release` | `LANGFUSE_RELEASE` | |
 | `service_name` | `OTEL_SERVICE_NAME` | |
 | `tracing_enabled` | `LANGFUSE_TRACING_ENABLED` | `true` |
+| `media_upload_enabled` | `LANGFUSE_MEDIA_UPLOAD_ENABLED` | `true` |
 | `sample_rate` | `LANGFUSE_SAMPLE_RATE` | `1.0` |
 | `timeout` | `LANGFUSE_TIMEOUT` | `5` seconds |
 | `flush_at` | `LANGFUSE_FLUSH_AT` | `512` spans |
@@ -114,6 +115,30 @@ RubyLangfuse.observe("process-order", trace_id: trace_id) { process }
 RubyLangfuse.trace_url(trace_id)
 ```
 
+### Several services
+
+To keep one trace across services, send the headers of `propagation_headers` with a request, and run the work of the
+other service inside of `continue_trace`:
+
+```ruby
+# The caller, inside of an observation
+Net::HTTP.post(uri, body, RubyLangfuse.propagation_headers)
+
+# The service that is called, as in a Rails controller
+RubyLangfuse.continue_trace(request.headers) do
+  RubyLangfuse.observe("answer") { answer }
+end
+```
+
+Its observations are in the trace of the caller, and get the attributes of `propagate_attributes`. `continue_trace`
+also accepts a Hash of headers and a Rack env.
+
+With OpenTelemetry HTTP instrumentation and a baggage propagator, the headers are sent for you; pass
+`as_baggage: true` to `propagate_attributes` to include its attributes.
+
+The values are sent in clear, so use this only between services that you trust. `continue_trace` believes what the
+caller says, also about the user.
+
 ### Private data
 
 `mask` receives each input, output and metadata before it is sent:
@@ -124,6 +149,27 @@ config.mask = ->(value) { value.is_a?(String) ? value.gsub(/\d{16}/, "[card]") :
 
 It does not see error messages, or what is given to `propagate_attributes`.
 
+### Images, audio and files
+
+Base64 data URIs in the input, output and metadata, also the base64 parts of Anthropic, Vertex AI and Gemini messages,
+are uploaded on their own, and the trace refers to them. For bytes or files, use `RubyLangfuse::Media`:
+
+```ruby
+picture = RubyLangfuse::Media.from_file("cat.png")
+RubyLangfuse.observe("describe", input: { picture: picture }) { describe(picture.content) }
+
+RubyLangfuse::Media.new(bytes, content_type: "audio/wav")
+```
+
+`mask` runs before that. With `media_upload_enabled = false`, data URIs stay in the trace as they are. Media in the
+spans that other libraries create, as the anthropic gem, is not uploaded.
+
+To get the content of the references in what you read from the API, as data URIs:
+
+```ruby
+RubyLangfuse.resolve_media(item["input"])
+```
+
 ### Sending
 
 Data is sent by a thread, and the rest when the process ends. Where the process may be stopped or frozen before that, as
@@ -131,10 +177,10 @@ in serverless functions, call `RubyLangfuse.flush`. It returns whether everythin
 since the last call:
 
 ```ruby
-warn "Some traces or scores were lost" unless RubyLangfuse.flush(timeout: 10)
+warn "Some data was lost" unless RubyLangfuse.flush(timeout: 10)
 ```
 
-The timeout is in seconds, for traces and scores together. `RubyLangfuse.shutdown` does the same and stops the client.
+The timeout is in seconds, for traces, scores and media together. `RubyLangfuse.shutdown` does the same and stops the client.
 
 What could not be sent is logged to `logger`. OpenTelemetry also logs its own errors, to standard output by default. That
 logger is shared by the whole process, so the gem does not change it:
@@ -154,7 +200,11 @@ RubyLangfuse.get_prompt("greeting", version: 3)
 RubyLangfuse.get_prompt("greeting", fallback: "Hi {{name}}") # when Langfuse cannot be reached
 ```
 
-A chat prompt compiles to an array of `{ role:, content: }`. Placeholders receive arrays of messages:
+When a prompt that is not in memory cannot be loaded because of a connection error, a rate limit or a server error, the
+calls with a `fallback` return it at once for the next 10 seconds, without a request. `cache_ttl: 0` turns that off too.
+
+A chat prompt compiles to an array of `{ role:, content: }`. The content may also be a list of parts, as text and
+images, where variables are replaced in every string. Placeholders receive arrays of messages:
 
 ```ruby
 prompt.compile(name: "Ana", history: [{ role: "user", content: "Hi" }])
@@ -188,6 +238,35 @@ RubyLangfuse.create_dataset_item(dataset_name: "questions", input: "2 + 2?", exp
 RubyLangfuse.dataset_items("questions").each { |item| puts item["input"] }
 ```
 
+`RubyLangfuse::Media` in the input, expected output or metadata of an item is uploaded before the item is created. If an
+upload fails, it raises and the item is not created.
+
+## Experiments
+
+Run your application on a dataset, or on data of your own, and compare the runs in Langfuse:
+
+```ruby
+exact = ->(output:, expected_output:, **) { { name: "exact", value: output == expected_output } }
+accuracy = lambda do |item_results:|
+  values = item_results.flat_map { |result| result.evaluations.map(&:value) }
+  { name: "accuracy", value: values.count(true).fdiv(values.size) } unless values.empty?
+end
+
+result = RubyLangfuse.run_experiment(
+  name: "capitals", data: RubyLangfuse.dataset_items("questions"),
+  evaluators: [exact], run_evaluators: [accuracy], max_concurrency: 5
+) { |item| answer(item.input) }
+
+result.experiment_url
+```
+
+The data can also be `[{ input: "France", expected_output: "Paris" }]`. Each item runs in a thread and has its own
+trace. An item that fails has its exception in `result.item_results[i].error`, and does not stop the others. With
+tracing disabled, the block and the evaluators still run and nothing is sent.
+
+`RubyLangfuse.dataset_items("questions", version: time)` reads a dataset as it was at a time. Give the same
+`dataset_version: time` to `run_experiment` to record it.
+
 ## Other endpoints
 
 `RubyLangfuse.api` calls any endpoint of the [API](https://api.reference.langfuse.com):
@@ -197,6 +276,43 @@ RubyLangfuse.api.get("/api/public/v2/observations", traceId: trace_id)
 ```
 
 Errors are subclasses of `RubyLangfuse::Error`, as `RubyLangfuse::NotFoundError` and `RubyLangfuse::ConnectionError`.
+
+## Integrations
+
+### OpenAI
+
+For the official [openai](https://github.com/openai/openai-ruby) gem:
+
+```ruby
+openai = RubyLangfuse.trace_openai(OpenAI::Client.new)
+openai.chat.completions.create(model: "my-model", messages: [{ role: "user", content: "Hi" }])
+```
+
+`chat.completions`, `responses` and `embeddings` of this client are recorded with their input, output, model and token
+usage, also when streamed. A stream is recorded once it was read to its end or closed. OpenAI only tells the usage of a
+streamed chat completion with `stream_options: { include_usage: true }`. `chat.completions.run_tools` is not recorded.
+Call `trace_openai` again after `RubyLangfuse.configure`.
+
+### Anthropic
+
+The [anthropic](https://github.com/anthropics/anthropic-sdk-ruby) gem creates its own spans:
+
+```ruby
+anthropic = Anthropic::Client.new(
+  open_telemetry: { tracer_provider: RubyLangfuse.tracer_provider, traces: { content_mode: :content } }
+)
+```
+
+### RubyLLM
+
+[RubyLLM](https://rubyllm.com) uses the global tracer provider of OpenTelemetry:
+
+```ruby
+OpenTelemetry.tracer_provider = RubyLangfuse.tracer_provider
+RubyLLM::OpenTelemetry.enable(content: true)
+```
+
+If your application configures OpenTelemetry itself, give its provider to `config.tracer_provider` instead, as below.
 
 ## OpenTelemetry
 
@@ -219,8 +335,8 @@ The spans of this gem also go to the other exporters of that provider. The provi
 
 ## What is not here yet
 
-Compared to the official SDKs: uploads of media, the experiment runner, propagation between services by baggage, and
-integrations with LLM libraries.
+Compared to the official SDKs: skills, the evaluation of traces that exist already in batches, and composite evaluators
+in experiments.
 
 ## Development
 

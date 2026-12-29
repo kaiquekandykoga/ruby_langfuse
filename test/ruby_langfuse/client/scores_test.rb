@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "bigdecimal"
 
 class ScoresTest < Test::Unit::TestCase
   include ClientHelper
@@ -95,5 +96,35 @@ class ScoresTest < Test::Unit::TestCase
     assert_equal "child", reader.read
     client.flush
     assert_equal(["parent"], @sent.map { |score| score["name"] })
+  end
+
+  def test_sends_the_whole_batch_when_metadata_has_a_set
+    client = new_client
+    client.create_score(name: "a", value: 1, trace_id: "t")
+    client.create_score(name: "b", value: 1, trace_id: "t", metadata: { ids: Set[1, 2] })
+    client.flush
+
+    assert_equal(%w[a b], @sent.map { |score| score["name"] })
+    assert_equal({ "ids" => [1, 2] }, @sent.last["metadata"])
+  end
+
+  def test_sends_a_big_decimal_as_a_number
+    client = new_client
+    client.create_score(name: "a", value: BigDecimal("0.9"), trace_id: "t")
+    client.flush
+
+    assert_equal [0.9, "NUMERIC"], @sent.first.values_at("value", "dataType")
+  end
+
+  def test_sends_the_score_as_it_was_when_it_was_created
+    client = new_client
+    metadata = { tags: ["a"], note: +"first" }
+    client.create_score(name: "a", value: 1, trace_id: "t", metadata:)
+    metadata[:tags] << "b"
+    metadata[:note] << " changed"
+    metadata[:late] = true
+    client.flush
+
+    assert_equal({ "tags" => ["a"], "note" => "first" }, @sent.first["metadata"])
   end
 end

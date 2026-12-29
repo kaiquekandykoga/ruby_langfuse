@@ -21,4 +21,17 @@ class DatasetsTest < Test::Unit::TestCase
     assert_equal "a b", client.get_dataset("a b")["name"]
     assert_equal "i", client.create_dataset_item(dataset_name: "a b", input: 1, expected_output: 2)["id"]
   end
+
+  def test_dataset_items_of_a_version
+    stubs = ["2026-01-02T01:04:05.000000Z", "2026-01-01"].map do |version|
+      stub_json(:get, "/api/public/dataset-items", { data: [] },
+                query: { datasetName: "a", page: 1, limit: 50, version: })
+    end
+    client = new_client
+
+    client.dataset_items("a", version: Time.new(2026, 1, 2, 3, 4, 5, "+02:00")).to_a
+    client.dataset_items("a", version: "2026-01-01").to_a
+
+    stubs.each { |stub| assert_requested stub }
+  end
 end

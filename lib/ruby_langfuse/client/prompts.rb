@@ -22,7 +22,7 @@ module RubyLangfuse
         raise ArgumentError, "give a version or a label, not both" if version && label
 
         label ||= "production" unless version
-        @prompts.fetch([name, version, label], ttl: cache_ttl) do
+        @prompts.fetch([name, version, label], ttl: cache_ttl, fail_fast: !fallback.nil?) do
           Prompt.from_api(api.get(prompt_path(name), version:, label:))
         end
       rescue Error => e

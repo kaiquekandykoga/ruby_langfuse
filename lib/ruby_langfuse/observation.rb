@@ -32,6 +32,9 @@ module RubyLangfuse
 
     # Sets fields of the observation. Metadata that is a Hash is merged with the one set before.
     #
+    # In input, output and metadata, {Media} and base64 data URIs, also the ones in the messages of model providers, are
+    # uploaded on their own, and references take their place.
+    #
     # @param input [Object] any object that can become JSON
     # @param output [Object] any object that can become JSON
     # @param metadata [Hash]
@@ -47,8 +50,10 @@ module RubyLangfuse
     # @return [self]
     def update(metadata: nil, **fields)
       @metadata = @metadata.is_a?(Hash) && metadata.is_a?(Hash) ? @metadata.merge(metadata) : metadata || @metadata
-      attributes = @client.build_attributes(**fields, metadata: metadata && @metadata)
+      media = []
+      attributes = @client.build_attributes(media, **fields, metadata: metadata && @metadata)
       span.add_attributes(attributes) unless attributes.empty?
+      @client.queue_media(media, span)
       self
     end
 

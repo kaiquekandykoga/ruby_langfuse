@@ -4,6 +4,7 @@ require "forwardable"
 
 require_relative "ruby_langfuse/version"
 require_relative "ruby_langfuse/errors"
+require_relative "ruby_langfuse/media"
 require_relative "ruby_langfuse/configuration"
 require_relative "ruby_langfuse/client"
 
@@ -21,7 +22,7 @@ module RubyLangfuse
 
     # The methods of Client, also the ones of the modules that it includes.
     methods = (Client.ancestors - Object.ancestors).flat_map { |mod| mod.public_instance_methods(false) }
-    def_delegators :client, *methods - %i[shutdown config build_attributes]
+    def_delegators :client, *methods - %i[shutdown config build_attributes queue_media]
 
     # Yields a {Configuration} and makes the shared client use it from now on.
     def configure

@@ -20,13 +20,13 @@ module RubyLangfuse
       prompt.flat_map do |message|
         next values.fetch(message[:name], [message]) if placeholder?(message)
 
-        message.except(:type).merge(content: fill(message[:content], values))
+        message.except(:type).to_h { |key, value| [key, key == :content ? fill_content(value, values) : value] }
       end
     end
 
     # @return [Array<String>]
     def variables
-      prompt.reject { |message| placeholder?(message) }.flat_map { |message| names_in(message[:content]) }.uniq
+      prompt.reject { |message| placeholder?(message) }.flat_map { |message| names_in_content(message[:content]) }.uniq
     end
 
     # @return [Array<String>]
@@ -35,6 +35,25 @@ module RubyLangfuse
     end
 
     private
+
+    # The content is text, nil, or parts as { type: "text", text: "Hi {{name}}" }, with variables in any string.
+    def fill_content(content, values)
+      case content
+      when String then fill(content, values)
+      when Array then content.map { |item| fill_content(item, values) }
+      when Hash then content.transform_values { |value| fill_content(value, values) }
+      else content
+      end
+    end
+
+    def names_in_content(content)
+      case content
+      when String then names_in(content)
+      when Array then content.flat_map { |item| names_in_content(item) }
+      when Hash then names_in_content(content.values)
+      else []
+      end
+    end
 
     def placeholder?(message)
       message[:type] == "placeholder"

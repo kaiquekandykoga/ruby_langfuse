@@ -42,10 +42,12 @@ module RubyLangfuse
       # @param fields what {Observation#update} accepts
       # @return [Observation]
       def start_observation(name, as_type: :span, trace_id: nil, parent_observation_id: nil, start_time: nil, **fields)
-        attributes = { Attributes::TYPE => type_name(as_type), **build_attributes(**fields) }
+        media = []
+        attributes = { Attributes::TYPE => type_name(as_type), **build_attributes(media, **fields) }
         attributes[Attributes::AS_ROOT] = true if trace_id && !parent_observation_id
         span = @tracer.start_span(name.to_s, with_parent: parent_context(trace_id, parent_observation_id),
                                              start_timestamp: start_time, attributes:)
+        queue_media(media, span)
         Observation.new(self, span, metadata: fields[:metadata])
       end
 
@@ -68,9 +70,39 @@ module RubyLangfuse
       # @param tags [Array<String>] added to the ones of an outer block
       # @param metadata [Hash] merged with the one of an outer block
       # @param prompt [Prompt] linked to the generations, as the ones that another library creates
+      # @param as_baggage [Boolean] whether to also put them in the OpenTelemetry baggage during the block, so that
+      #   HTTP instrumentation with a baggage propagator sends them to the services that are called. They go in clear,
+      #   in HTTP headers, also to third parties: use it only when you trust every service that is called.
       # @return [Object] the result of the block
-      def propagate_attributes(**, &)
-        Propagation.with(Propagation.build(logger: config.logger, **), &)
+      def propagate_attributes(as_baggage: false, **, &)
+        Propagation.with(Propagation.build(logger: config.logger, **), as_baggage:, &)
+      end
+
+      # The headers to add to a request to another service, so that what it does is part of the current trace and gets
+      # the attributes of {propagate_attributes}: traceparent, tracestate and baggage, which keeps the entries that the
+      # application has. It is not needed with OpenTelemetry HTTP instrumentation, which sends the headers itself.
+      #
+      # The attributes are always in them, whatever as_baggage was, and go in clear: send them only to services that
+      # you trust.
+      #
+      # @return [Hash{String => String}] empty when there is nothing to send
+      def propagation_headers
+        claim = @processor ? @processor.sends?(OpenTelemetry::Trace.current_span) : false
+        Propagation.headers(OpenTelemetry::Context.current, claim:)
+      end
+
+      # Runs the block in the context of a request from another service, so that its observations are part of the trace
+      # of the caller and get its attributes. See {propagation_headers}.
+      #
+      # What the caller says is believed, also about the user and the session: use it only for requests from services
+      # that you trust.
+      #
+      # @param headers [Hash, #each_pair, #to_h] the headers of the request, or a Rack env. Names have any case. When
+      #   they are missing or invalid, the block only runs.
+      # @return [Object] the result of the block
+      def continue_trace(headers)
+        context = Propagation.extract(headers, OpenTelemetry::Context.current)
+        OpenTelemetry::Context.with_current(context) { yield }
       end
 
       # @return [String, nil] the id of the current trace
@@ -93,16 +125,21 @@ module RubyLangfuse
 
       # @return [String] the page of a trace. The first call makes a request, to get the id of the project.
       def trace_url(trace_id)
-        @project_id ||= api.get("/api/public/projects").fetch("data").first.fetch("id")
-        "#{config.base_url.chomp("/")}/project/#{@project_id}/traces/#{trace_id}"
+        "#{config.base_url.chomp("/")}/project/#{project_id}/traces/#{trace_id}"
       end
 
       # @api private
-      def build_attributes(**)
-        Attributes.build(mask: config.mask, **)
+      # @param media [Array, nil] gets each media of the fields, with its field
+      def build_attributes(media = nil, **)
+        Attributes.build(mask: config.mask, media: media && media_replacer(media), **)
       end
 
       private
+
+      # @return [String] of the project of the keys
+      def project_id
+        @project_id ||= api.get("/api/public/projects").fetch("data").first.fetch("id")
+      end
 
       def type_name(type)
         name = type.to_s
