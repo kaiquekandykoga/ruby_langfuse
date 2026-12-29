@@ -211,6 +211,13 @@ class ExperimentsTest < Test::Unit::TestCase
     spans.each_value { |span| assert_equal expected, span.attributes.slice(*expected.keys), span.name }
   end
 
+  def test_masks_the_metadata_of_the_experiment
+    client = new_client(mask: ->(value) { value == { key: "secret" } ? "***" : value })
+    client.run_experiment(name: "a", data: inputs(1), metadata: { key: "secret" }) { nil }
+
+    assert_equal "***", spans(client)["experiment-item-task"].attributes["langfuse.experiment.metadata"]
+  end
+
   def test_identifies_local_items_by_their_input
     client = new_client
     client.run_experiment(name: "a", data: [{ input: { q: 1 }, metadata: "text" }]) { nil }

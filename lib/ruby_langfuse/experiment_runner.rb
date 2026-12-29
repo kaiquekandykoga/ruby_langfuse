@@ -125,7 +125,7 @@ module RubyLangfuse
       {
         Attributes::EXPERIMENT_ID => @experiment_id,
         Attributes::EXPERIMENT_NAME => @run_name,
-        Attributes::EXPERIMENT_METADATA => @metadata && Serializer.dump(@metadata),
+        Attributes::EXPERIMENT_METADATA => masked(@metadata),
         Attributes::EXPERIMENT_DATASET_ID => item.dataset_id,
         Attributes::EXPERIMENT_ITEM_ID => item.id || Digest::SHA256.hexdigest(Serializer.dump(item.input))[0, 16],
         Attributes::EXPERIMENT_ITEM_METADATA => (masked(item.metadata) if item.metadata.is_a?(Hash)),
