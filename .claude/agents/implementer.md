@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements a finished plan in this gem. Use it for every change to lib/ or test/, after the main agent has made the plan. Give it the whole plan, as it does not see the conversation.
+description: Implements a finished plan in this gem. Use it for every change to lib/, test/ or the root tooling (Rakefile, Gemfile, gemspec), after the main agent has made the plan. Give it the whole plan, as it does not see the conversation.
 tools: Read, Edit, Write, Bash, Grep, Glob
 model: sonnet
 ---
