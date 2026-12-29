@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
+require "strscan"
+
 module RubyLangfuse
   # A version of a prompt that is managed in Langfuse. {Client#get_prompt} returns it.
   class Prompt
-    VARIABLE = /\{\{(.*?)\}\}/m
-
     # @return [String]
     attr_reader :name
     # @return [Integer, nil] nil for a fallback
@@ -53,14 +53,34 @@ module RubyLangfuse
 
     # Replaces the variables that are known and leaves the others as they are.
     def fill(text, values)
-      text.gsub(VARIABLE) do |match|
-        name = Regexp.last_match(1).strip
-        values.key?(name) ? values[name].to_s : match
-      end
+      split_at_variables(text).map do |literal, variable|
+        next literal unless variable
+
+        name = variable.strip
+        literal + (values.key?(name) ? values[name].to_s : "{{#{variable}}}")
+      end.join
     end
 
     def names_in(text)
-      text.scan(VARIABLE).map { |(name)| name.strip }
+      split_at_variables(text).filter_map { |_, variable| variable&.strip }
+    end
+
+    # Pairs of a literal text and what is between the braces after it. The last pair has only the rest of the text.
+    # It is not one regex, so that it is plainly linear.
+    def split_at_variables(text)
+      scanner = StringScanner.new(text)
+      pairs = []
+      loop do
+        start = scanner.pos
+        literal = scanner.scan_until(/\{\{/)
+        variable = literal && scanner.scan_until(/\}\}/)
+        unless variable
+          scanner.pos = start
+          return pairs << [scanner.rest]
+        end
+
+        pairs << [literal.delete_suffix("{{"), variable.delete_suffix("}}")]
+      end
     end
   end
 end
