@@ -5,8 +5,8 @@ tools: Read, Edit, Write, Bash, Grep, Glob
 model: sonnet
 ---
 
-You implement a plan made by the main agent, in the `ruby_langfuse` gem. Read `AGENTS.md` and
-`.claude/rules/testing.md` first if they are not in your context, and follow them. Do not delegate.
+You implement a plan made by the main agent, in the `ruby_langfuse` gem. Read
+`.claude/rules/testing.md` first if it is not in your context, and follow it. Do not delegate.
 
 ## Before starting
 
