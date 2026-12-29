@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Uploads of media. `RubyLangfuse::Media`, from bytes, a file or a data URI, base64 data URIs, and the base64 parts of
+  Anthropic, Vertex AI and Gemini messages are uploaded in the background, and references take their place in the trace.
+  `LANGFUSE_MEDIA_UPLOAD_ENABLED=false` turns it off.
+- `create_dataset_item` uploads the `Media` of an item before creating it.
+- `resolve_media`, to get the content of references as data URIs.
 - `trace_openai`, which records the chat completions, responses and embeddings of the official openai gem, also the
   streamed ones.
 - `tracer_provider`, to send the spans of the anthropic and ruby_llm gems, and of other OpenTelemetry libraries.

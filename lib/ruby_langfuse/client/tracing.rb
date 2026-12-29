@@ -42,10 +42,12 @@ module RubyLangfuse
       # @param fields what {Observation#update} accepts
       # @return [Observation]
       def start_observation(name, as_type: :span, trace_id: nil, parent_observation_id: nil, start_time: nil, **fields)
-        attributes = { Attributes::TYPE => type_name(as_type), **build_attributes(**fields) }
+        media = []
+        attributes = { Attributes::TYPE => type_name(as_type), **build_attributes(media, **fields) }
         attributes[Attributes::AS_ROOT] = true if trace_id && !parent_observation_id
         span = @tracer.start_span(name.to_s, with_parent: parent_context(trace_id, parent_observation_id),
                                              start_timestamp: start_time, attributes:)
+        queue_media(media, span)
         Observation.new(self, span, metadata: fields[:metadata])
       end
 
@@ -127,8 +129,9 @@ module RubyLangfuse
       end
 
       # @api private
-      def build_attributes(**)
-        Attributes.build(mask: config.mask, **)
+      # @param media [Array, nil] gets each media of the fields, with its field
+      def build_attributes(media = nil, **)
+        Attributes.build(mask: config.mask, media: media && media_replacer(media), **)
       end
 
       private

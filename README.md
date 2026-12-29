@@ -44,6 +44,7 @@ end
 | `release` | `LANGFUSE_RELEASE` | |
 | `service_name` | `OTEL_SERVICE_NAME` | |
 | `tracing_enabled` | `LANGFUSE_TRACING_ENABLED` | `true` |
+| `media_upload_enabled` | `LANGFUSE_MEDIA_UPLOAD_ENABLED` | `true` |
 | `sample_rate` | `LANGFUSE_SAMPLE_RATE` | `1.0` |
 | `timeout` | `LANGFUSE_TIMEOUT` | `5` seconds |
 | `flush_at` | `LANGFUSE_FLUSH_AT` | `512` spans |
@@ -148,6 +149,27 @@ config.mask = ->(value) { value.is_a?(String) ? value.gsub(/\d{16}/, "[card]") :
 
 It does not see error messages, or what is given to `propagate_attributes`.
 
+### Images, audio and files
+
+Base64 data URIs in the input, output and metadata, also the base64 parts of Anthropic, Vertex AI and Gemini messages,
+are uploaded on their own, and the trace refers to them. For bytes or files, use `RubyLangfuse::Media`:
+
+```ruby
+picture = RubyLangfuse::Media.from_file("cat.png")
+RubyLangfuse.observe("describe", input: { picture: picture }) { describe(picture.content) }
+
+RubyLangfuse::Media.new(bytes, content_type: "audio/wav")
+```
+
+`mask` runs before that. With `media_upload_enabled = false`, data URIs stay in the trace as they are. Media in the
+spans that other libraries create, as the anthropic gem, is not uploaded.
+
+To get the content of the references in what you read from the API, as data URIs:
+
+```ruby
+RubyLangfuse.resolve_media(item["input"])
+```
+
 ### Sending
 
 Data is sent by a thread, and the rest when the process ends. Where the process may be stopped or frozen before that, as
@@ -155,10 +177,10 @@ in serverless functions, call `RubyLangfuse.flush`. It returns whether everythin
 since the last call:
 
 ```ruby
-warn "Some traces or scores were lost" unless RubyLangfuse.flush(timeout: 10)
+warn "Some data was lost" unless RubyLangfuse.flush(timeout: 10)
 ```
 
-The timeout is in seconds, for traces and scores together. `RubyLangfuse.shutdown` does the same and stops the client.
+The timeout is in seconds, for traces, scores and media together. `RubyLangfuse.shutdown` does the same and stops the client.
 
 What could not be sent is logged to `logger`. OpenTelemetry also logs its own errors, to standard output by default. That
 logger is shared by the whole process, so the gem does not change it:
@@ -215,6 +237,9 @@ RubyLangfuse.create_dataset(name: "questions")
 RubyLangfuse.create_dataset_item(dataset_name: "questions", input: "2 + 2?", expected_output: "4")
 RubyLangfuse.dataset_items("questions").each { |item| puts item["input"] }
 ```
+
+`RubyLangfuse::Media` in the input, expected output or metadata of an item is uploaded before the item is created. If an
+upload fails, it raises and the item is not created.
 
 ## Experiments
 
@@ -310,7 +335,8 @@ The spans of this gem also go to the other exporters of that provider. The provi
 
 ## What is not here yet
 
-Compared to the official SDKs: uploads of media.
+Compared to the official SDKs: skills, the evaluation of traces that exist already in batches, and composite evaluators
+in experiments.
 
 ## Development
 
