@@ -30,6 +30,7 @@ module RubyLangfuse
       @delivery = Delivery.new(logger: config.logger)
       @exported_ids = Set.new
       @exported_ids_mutex = Mutex.new
+      @shut_down = false
       super(
         config.span_exporter || exporter(config),
         schedule_delay: config.flush_interval * 1000.0,
@@ -39,7 +40,15 @@ module RubyLangfuse
       )
     end
 
+    # A provider keeps its processors, so this one is still told about spans after it is shut down.
+    def shutdown(timeout: nil)
+      @shut_down = true
+      super
+    end
+
     def on_start(span, parent_context)
+      return if @shut_down
+
       super
       # What was given to the span itself wins.
       attributes = @defaults.merge(Propagation.effective(parent_context)).except(*span.attributes.keys)
@@ -48,6 +57,8 @@ module RubyLangfuse
     end
 
     def on_finish(span)
+      return if @shut_down
+
       @exported_ids_mutex.synchronize { @exported_ids.delete(span.context.span_id) }
       return unless export?(span)
 

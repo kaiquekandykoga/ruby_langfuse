@@ -2,6 +2,8 @@
 
 require "securerandom"
 
+require_relative "../serializer"
+
 module RubyLangfuse
   class Client
     # The methods of {Client} for scores.
@@ -25,9 +27,11 @@ module RubyLangfuse
 
         data_type ||= default_data_type(value) unless config_id
         value = { true => 1, false => 0 }.fetch(value, value)
-        @scores.push({ id:, name:, value:, traceId: trace_id, observationId: observation_id, sessionId: session_id,
-                       datasetRunId: dataset_run_id, dataType: data_type&.to_s&.upcase, comment:, metadata:,
-                       configId: config_id, environment:, timestamp: }.compact)
+        score = { id:, name:, value:, traceId: trace_id, observationId: observation_id, sessionId: session_id,
+                  datasetRunId: dataset_run_id, dataType: data_type&.to_s&.upcase, comment:, metadata:,
+                  configId: config_id, environment:, timestamp: }.compact
+        # A copy, or what the caller changes before it is sent would be sent too.
+        @scores.push(Serializer.plain(score))
         id
       end
 

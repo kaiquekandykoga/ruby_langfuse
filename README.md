@@ -154,7 +154,11 @@ RubyLangfuse.get_prompt("greeting", version: 3)
 RubyLangfuse.get_prompt("greeting", fallback: "Hi {{name}}") # when Langfuse cannot be reached
 ```
 
-A chat prompt compiles to an array of `{ role:, content: }`. Placeholders receive arrays of messages:
+When a prompt that is not in memory cannot be loaded because of a connection error, a rate limit or a server error, the
+calls with a `fallback` return it at once for the next 10 seconds, without a request. `cache_ttl: 0` turns that off too.
+
+A chat prompt compiles to an array of `{ role:, content: }`. The content may also be a list of parts, as text and
+images, where variables are replaced in every string. Placeholders receive arrays of messages:
 
 ```ruby
 prompt.compile(name: "Ana", history: [{ role: "user", content: "Hi" }])

@@ -197,4 +197,27 @@ class TracingTest < Test::Unit::TestCase
     client.create_event("b")
     assert_empty spans(client)["b"].resource.attribute_enumerator.to_h
   end
+
+  def test_does_nothing_after_shutdown_on_a_shared_provider
+    provider = OpenTelemetry::SDK::Trace::TracerProvider.new
+    old_log = StringIO.new
+    filtered = []
+    old_filter = lambda do |span|
+      filtered << span.name
+      true
+    end
+    new_client(tracer_provider: provider, logger: Logger.new(old_log), should_export_span: old_filter,
+               span_exporter: OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new).shutdown
+    client = new_client(tracer_provider: provider)
+
+    names = Array.new(2100) { |i| "span#{i}" }
+    names.each_slice(500) do |slice|
+      slice.each { |name| client.create_event(name) }
+      client.flush
+    end
+
+    assert_equal names, @exporter.finished_spans.map(&:name)
+    assert_empty filtered
+    assert_empty old_log.string
+  end
 end
