@@ -1,0 +1,135 @@
+# frozen_string_literal: true
+
+require "digest"
+require "opentelemetry"
+
+require_relative "../attributes"
+require_relative "../observation"
+require_relative "../propagation"
+
+module RubyLangfuse
+  class Client
+    # The methods of {Client} that create observations and identify traces.
+    module Tracing
+      # Runs the block with a new observation, which is the parent of the ones created inside. An exception marks the
+      # observation as failed and is raised again.
+      #
+      # @param name [String]
+      # @param as_type [Symbol, String] one of {Observation::TYPES}
+      # @param options what {start_observation} accepts
+      # @yieldparam observation [Observation]
+      # @return [Object] the result of the block
+      def observe(name, as_type: :span, **)
+        observation = start_observation(name, as_type:, **)
+        begin
+          observation.activate { yield observation }
+        rescue Exception => e # rubocop:disable Lint/RescueException
+          observation.fail(e)
+          raise
+        ensure
+          observation.end
+        end
+      end
+
+      # Starts an observation that has to be ended with {Observation#end}. It is created inside of the current one, but
+      # does not become the current one.
+      #
+      # @param name [String]
+      # @param as_type [Symbol, String] one of {Observation::TYPES}
+      # @param trace_id [String, nil] 32 hexadecimal digits, to use a trace that is not the current one
+      # @param parent_observation_id [String, nil] 16 hexadecimal digits, the parent in the trace of trace_id
+      # @param start_time [Time, nil] now, when it is not given
+      # @param fields what {Observation#update} accepts
+      # @return [Observation]
+      def start_observation(name, as_type: :span, trace_id: nil, parent_observation_id: nil, start_time: nil, **fields)
+        attributes = { Attributes::TYPE => type_name(as_type), **build_attributes(**fields) }
+        attributes[Attributes::AS_ROOT] = true if trace_id && !parent_observation_id
+        span = @tracer.start_span(name.to_s, with_parent: parent_context(trace_id, parent_observation_id),
+                                             start_timestamp: start_time, attributes:)
+        Observation.new(self, span, metadata: fields[:metadata])
+      end
+
+      # Records something that has no duration.
+      #
+      # @param options what {start_observation} accepts
+      # @return [Observation]
+      def create_event(name, **)
+        start_observation(name, as_type: :event, **).end
+      end
+
+      # Adds attributes to the current observation and to every one that is created during the block. Values have at
+      # most 200 characters. Langfuse needs them on each observation, so call it as early as possible.
+      #
+      # @param user_id [String]
+      # @param session_id [String] groups traces, as the ones of a conversation
+      # @param trace_name [String]
+      # @param version [String]
+      # @param environment [String]
+      # @param tags [Array<String>] added to the ones of an outer block
+      # @param metadata [Hash] merged with the one of an outer block
+      # @param prompt [Prompt] linked to the generations, as the ones that another library creates
+      # @return [Object] the result of the block
+      def propagate_attributes(**, &)
+        Propagation.with(Propagation.build(logger: config.logger, **), &)
+      end
+
+      # @return [String, nil] the id of the current trace
+      def current_trace_id
+        context = OpenTelemetry::Trace.current_span.context
+        context.hex_trace_id if context.valid?
+      end
+
+      # @return [String, nil] the id of the current observation
+      def current_observation_id
+        context = OpenTelemetry::Trace.current_span.context
+        context.hex_span_id if context.valid?
+      end
+
+      # @param seed [String, nil] the same seed gives the same id, to find a trace by an id of the application
+      # @return [String] an id for the trace_id of {start_observation}
+      def create_trace_id(seed: nil)
+        seed ? Digest::SHA256.hexdigest(seed.to_s)[0, 32] : OpenTelemetry::Trace.generate_trace_id.unpack1("H*")
+      end
+
+      # @return [String] the page of a trace. The first call makes a request, to get the id of the project.
+      def trace_url(trace_id)
+        @project_id ||= api.get("/api/public/projects").fetch("data").first.fetch("id")
+        "#{config.base_url.chomp("/")}/project/#{@project_id}/traces/#{trace_id}"
+      end
+
+      # @api private
+      def build_attributes(**)
+        Attributes.build(mask: config.mask, **)
+      end
+
+      private
+
+      def type_name(type)
+        name = type.to_s
+        return name if Observation::TYPES.include?(name)
+
+        raise ArgumentError, "unknown type #{type.inspect}, expected one of #{Observation::TYPES.join(", ")}"
+      end
+
+      # @return [OpenTelemetry::Context, nil] nil for the current one
+      def parent_context(trace_id, parent_observation_id)
+        raise ArgumentError, "parent_observation_id needs a trace_id" if parent_observation_id && !trace_id
+        return unless trace_id
+
+        span_context = OpenTelemetry::Trace::SpanContext.new(
+          trace_id: binary_id(trace_id, 32),
+          span_id: parent_observation_id ? binary_id(parent_observation_id, 16) : OpenTelemetry::Trace.generate_span_id,
+          trace_flags: OpenTelemetry::Trace::TraceFlags::SAMPLED,
+          remote: true
+        )
+        OpenTelemetry::Trace.context_with_span(OpenTelemetry::Trace.non_recording_span(span_context))
+      end
+
+      def binary_id(id, length)
+        return [id].pack("H*") if id.match?(/\A(?!0+\z)\h{#{length}}\z/)
+
+        raise ArgumentError, "#{id.inspect} is not an id of #{length} hexadecimal digits"
+      end
+    end
+  end
+end

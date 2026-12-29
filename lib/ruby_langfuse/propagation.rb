@@ -3,6 +3,8 @@
 require "opentelemetry"
 
 require_relative "attributes"
+require_relative "configuration"
+require_relative "serializer"
 
 module RubyLangfuse
   # Attributes that every span created inside of a block gets, such as the user. Langfuse filters and sums by

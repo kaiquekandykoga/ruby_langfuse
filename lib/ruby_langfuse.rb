@@ -19,7 +19,9 @@ module RubyLangfuse
   class << self
     extend Forwardable
 
-    def_delegators :client, *Client.public_instance_methods(false) - %i[shutdown config build_attributes]
+    # The methods of Client, also the ones of the modules that it includes.
+    methods = (Client.ancestors - Object.ancestors).flat_map { |mod| mod.public_instance_methods(false) }
+    def_delegators :client, *methods - %i[shutdown config build_attributes]
 
     # Yields a {Configuration} and makes the shared client use it from now on.
     def configure

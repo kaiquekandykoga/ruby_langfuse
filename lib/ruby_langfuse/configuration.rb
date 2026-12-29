@@ -2,6 +2,8 @@
 
 require "logger"
 
+require_relative "errors"
+
 module RubyLangfuse
   # The settings of a {Client}. The defaults come from the environment variables that the other SDKs use.
   class Configuration

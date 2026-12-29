@@ -1,0 +1,35 @@
+# frozen_string_literal: true
+
+module RubyLangfuse
+  class Client
+    # The methods of {Client} for datasets.
+    module Datasets
+      # @return [Hash] the dataset, as the API returns it
+      def get_dataset(name)
+        api.get("/api/public/v2/datasets/#{escape(name)}")
+      end
+
+      # @return [Hash]
+      def create_dataset(name:, description: nil, metadata: nil)
+        api.post("/api/public/v2/datasets", { name:, description:, metadata: }.compact)
+      end
+
+      # @return [Enumerator::Lazy<Hash>] the items, each page being loaded when it is needed
+      def dataset_items(dataset_name, page_size: 50)
+        pages = Enumerator.produce(1, &:succ).lazy.map do |page|
+          api.get("/api/public/dataset-items", datasetName: dataset_name, page:, limit: page_size).fetch("data")
+        end
+        pages.take_while(&:any?).flat_map(&:itself)
+      end
+
+      # @param id [String, nil] an id that exists already replaces the item
+      # @return [Hash]
+      def create_dataset_item(dataset_name:, input: nil, expected_output: nil, metadata: nil, id: nil,
+                              source_trace_id: nil, source_observation_id: nil, status: nil)
+        body = { datasetName: dataset_name, input:, expectedOutput: expected_output, metadata:, id:,
+                 sourceTraceId: source_trace_id, sourceObservationId: source_observation_id, status: }
+        api.post("/api/public/dataset-items", body.compact)
+      end
+    end
+  end
+end
