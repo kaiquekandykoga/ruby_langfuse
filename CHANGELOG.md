@@ -3,6 +3,14 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1]
+
+### Changed
+
+- The variables of prompts are found with a scanner that is linear for any text, in place of a regex. The undocumented
+  constant `Prompt::VARIABLE` is gone.
+- The client and the prompts are split into files by feature. The public methods are the same.
+
 ## [0.2.0]
 
 ### Added
@@ -30,5 +38,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Scores, sent in the background.
 - Datasets and their items.
 
+[0.2.1]: https://github.com/kaiquekandykoga/ruby_langfuse/releases/tag/v0.2.1
 [0.2.0]: https://github.com/kaiquekandykoga/ruby_langfuse/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kaiquekandykoga/ruby_langfuse/releases/tag/v0.1.0
