@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `propagation_headers` and `continue_trace`, to keep one trace across services with the W3C trace context and baggage
+  headers, with the same baggage names as the Python and JavaScript SDKs.
+- `propagate_attributes(as_baggage: true)`, to send the attributes with OpenTelemetry HTTP instrumentation.
+- Spans get the Langfuse attributes of the OpenTelemetry baggage, and are not marked as the root of a trace that an
+  upstream service says it sent.
+
 ### Fixed
 
 - A `Set` is sent as an array, and a `BigDecimal` or a `Rational` as a number. A `Range`, an `Enumerator` or a stream is

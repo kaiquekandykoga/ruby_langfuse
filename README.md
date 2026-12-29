@@ -114,6 +114,30 @@ RubyLangfuse.observe("process-order", trace_id: trace_id) { process }
 RubyLangfuse.trace_url(trace_id)
 ```
 
+### Several services
+
+To keep one trace across services, send the headers of `propagation_headers` with a request, and run the work of the
+other service inside of `continue_trace`:
+
+```ruby
+# The caller, inside of an observation
+Net::HTTP.post(uri, body, RubyLangfuse.propagation_headers)
+
+# The service that is called, as in a Rails controller
+RubyLangfuse.continue_trace(request.headers) do
+  RubyLangfuse.observe("answer") { answer }
+end
+```
+
+Its observations are in the trace of the caller, and get the attributes of `propagate_attributes`. `continue_trace`
+also accepts a Hash of headers and a Rack env.
+
+With OpenTelemetry HTTP instrumentation and a baggage propagator, the headers are sent for you; pass
+`as_baggage: true` to `propagate_attributes` to include its attributes.
+
+The values are sent in clear, so use this only between services that you trust. `continue_trace` believes what the
+caller says, also about the user.
+
 ### Private data
 
 `mask` receives each input, output and metadata before it is sent:
@@ -223,7 +247,7 @@ The spans of this gem also go to the other exporters of that provider. The provi
 
 ## What is not here yet
 
-Compared to the official SDKs: uploads of media, the experiment runner, propagation between services by baggage, and
+Compared to the official SDKs: uploads of media, the experiment runner, and
 integrations with LLM libraries.
 
 ## Development
