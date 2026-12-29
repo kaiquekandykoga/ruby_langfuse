@@ -4,6 +4,7 @@ require "opentelemetry/sdk"
 require "opentelemetry/exporter/otlp"
 
 require_relative "attributes"
+require_relative "baggage"
 require_relative "delivery"
 require_relative "propagation"
 require_relative "version"
@@ -41,7 +42,7 @@ module RubyLangfuse
     def on_start(span, parent_context)
       super
       # What was given to the span itself wins.
-      attributes = @defaults.merge(Propagation.from(parent_context)).except(*span.attributes.keys)
+      attributes = @defaults.merge(Propagation.effective(parent_context)).except(*span.attributes.keys)
       attributes[Attributes::IS_APP_ROOT] = true if app_root?(span, parent_context)
       span.add_attributes(attributes) unless attributes.empty?
     end
@@ -52,6 +53,12 @@ module RubyLangfuse
 
       @delivery.expect if span.context.trace_flags.sampled?
       super
+    end
+
+    # @return [Boolean] whether the span, which has not ended, is one that is sent to Langfuse
+    def sends?(span)
+      span.recording? && span.context.trace_flags.sampled? &&
+        @exported_ids_mutex.synchronize { @exported_ids.include?(span.context.span_id) }
     end
 
     # Sends every span that ended, and waits for the ones that the thread is sending, which force_flush does not.
@@ -76,8 +83,13 @@ module RubyLangfuse
       parent_id = OpenTelemetry::Trace.current_span(parent_context).context.span_id
       @exported_ids_mutex.synchronize do
         @exported_ids.add(span.context.span_id)
-        !@exported_ids.include?(parent_id)
+        !@exported_ids.include?(parent_id) && !claimed?(span, parent_context)
       end
+    end
+
+    # Whether an upstream service says that it sent the root of the trace of the span.
+    def claimed?(span, parent_context)
+      OpenTelemetry::Baggage.value(Baggage::TRACE_ID, context: parent_context) == span.context.hex_trace_id
     end
 
     def export?(span)
