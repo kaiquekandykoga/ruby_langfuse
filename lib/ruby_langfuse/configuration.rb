@@ -25,6 +25,9 @@ module RubyLangfuse
     attr_accessor :service_name
     # @return [Boolean] LANGFUSE_TRACING_ENABLED; without it, traces and scores are not sent
     attr_accessor :tracing_enabled
+    # @return [Boolean] LANGFUSE_MEDIA_UPLOAD_ENABLED; without it, data URIs and the like are left as they are, and no
+    #   media is uploaded
+    attr_accessor :media_upload_enabled
     # @return [Float] LANGFUSE_SAMPLE_RATE, the part of the traces to send, from 0 to 1
     attr_accessor :sample_rate
     # @return [Numeric] LANGFUSE_TIMEOUT, in seconds, for each request
@@ -57,7 +60,8 @@ module RubyLangfuse
       @environment = read("LANGFUSE_TRACING_ENVIRONMENT")
       @release = read("LANGFUSE_RELEASE")
       @service_name = read("OTEL_SERVICE_NAME")
-      @tracing_enabled = !%w[false 0].include?(read("LANGFUSE_TRACING_ENABLED")&.downcase)
+      @tracing_enabled = enabled?("LANGFUSE_TRACING_ENABLED")
+      @media_upload_enabled = enabled?("LANGFUSE_MEDIA_UPLOAD_ENABLED")
       @sample_rate = number("LANGFUSE_SAMPLE_RATE", 1.0)
       @timeout = number("LANGFUSE_TIMEOUT", 5.0)
       @flush_at = number("LANGFUSE_FLUSH_AT", 512).to_i
@@ -97,6 +101,11 @@ module RubyLangfuse
     def read(name)
       value = @env[name].to_s.strip
       value unless value.empty?
+    end
+
+    # On, unless it is "false" or "0".
+    def enabled?(name)
+      !%w[false 0].include?(read(name)&.downcase)
     end
 
     def number(name, default)

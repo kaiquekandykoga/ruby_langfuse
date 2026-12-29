@@ -22,13 +22,16 @@ module RubyLangfuse
         pages.take_while(&:any?).flat_map(&:itself)
       end
 
+      # The {RubyLangfuse::Media} in input, expected_output and metadata are uploaded before the item is created.
+      #
       # @param id [String, nil] an id that exists already replaces the item
+      # @raise [Error] when a media cannot be uploaded, so the item is not created
       # @return [Hash]
       def create_dataset_item(dataset_name:, input: nil, expected_output: nil, metadata: nil, id: nil,
                               source_trace_id: nil, source_observation_id: nil, status: nil)
         body = { datasetName: dataset_name, input:, expectedOutput: expected_output, metadata:, id:,
                  sourceTraceId: source_trace_id, sourceObservationId: source_observation_id, status: }
-        api.post("/api/public/dataset-items", body.compact)
+        api.post("/api/public/dataset-items", upload_item_media(body.compact))
       end
     end
   end

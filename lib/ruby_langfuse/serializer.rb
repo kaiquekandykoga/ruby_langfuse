@@ -3,6 +3,8 @@
 require "json"
 require "time"
 
+require_relative "media"
+
 module RubyLangfuse
   # Turns any object into text for a span attribute. It never raises: tracing must not break what it traces.
   module Serializer
@@ -18,16 +20,20 @@ module RubyLangfuse
       "<not serializable: #{value.class}, #{e.class}>"
     end
 
+    # @yieldparam media [Media] each one in the value, to upload it, as only its reference stays
     # @return [Object] the value made only of what JSON has
-    def plain(value, parents = {}.compare_by_identity)
+    def plain(value, parents = {}.compare_by_identity, &)
       case value
       when nil, true, false, Integer then value
       when String, Symbol then text(value.to_s)
       when Numeric then number(value)
       when Time then timestamp(value)
+      when Media
+        yield value if block_given?
+        value.reference
       else
         # Structs, Data and the responses of most API clients have to_h.
-        value.is_a?(Set) || own_to_h?(value) ? nested(value, parents) : text(value.to_s)
+        value.is_a?(Set) || own_to_h?(value) ? nested(value, parents, &) : text(value.to_s)
       end
     rescue StandardError => e
       # Only this value is lost. A BasicObject has no method "class".
@@ -67,16 +73,16 @@ module RubyLangfuse
     end
 
     # @param parents [Hash] the objects that contain the value, to stop at a cycle
-    def nested(value, parents)
+    def nested(value, parents, &)
       return "<circular reference>" if parents.key?(value)
       return "<too deep>" if parents.size >= MAX_DEPTH
 
       parents[value] = true
       begin
         case value
-        when Hash then value.to_h { |key, item| [text(key.to_s), plain(item, parents)] }
-        when Array, Set then value.map { |item| plain(item, parents) }
-        else plain(value.to_h, parents)
+        when Hash then value.to_h { |key, item| [text(key.to_s), plain(item, parents, &)] }
+        when Array, Set then value.map { |item| plain(item, parents, &) }
+        else plain(value.to_h, parents, &)
         end
       ensure
         parents.delete(value)

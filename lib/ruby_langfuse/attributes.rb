@@ -40,16 +40,17 @@ module RubyLangfuse
     # Fields that are nil are left out, so that an update does not erase what was set before.
     #
     # @param mask [#call, nil]
+    # @param media [#call, nil] receives a masked input, output or metadata, and its field, and returns the attribute
     # @return [Hash{String => Object}]
-    def build(mask: nil, input: nil, output: nil, metadata: nil, level: nil, status_message: nil, version: nil,
-              model: nil, model_parameters: nil, usage_details: nil, cost_details: nil, completion_start_time: nil,
-              prompt: nil)
+    def build(mask: nil, media: nil, input: nil, output: nil, metadata: nil, level: nil, status_message: nil,
+              version: nil, model: nil, model_parameters: nil, usage_details: nil, cost_details: nil,
+              completion_start_time: nil, prompt: nil)
       {
-        INPUT => masked(input, mask),
-        OUTPUT => masked(output, mask),
+        INPUT => masked(input, "input", mask, media),
+        OUTPUT => masked(output, "output", mask, media),
         # One JSON object, and not an attribute for each key: Langfuse decodes the values of such attributes only when
         # they come from its Python and JavaScript SDKs.
-        METADATA => masked(metadata, mask),
+        METADATA => masked(metadata, "metadata", mask, media),
         LEVEL => level && level_name(level),
         STATUS_MESSAGE => dump(status_message),
         VERSION => dump(version),
@@ -76,10 +77,13 @@ module RubyLangfuse
       raise ArgumentError, "unknown level #{level.inspect}, expected one of #{LEVELS.join(", ")}"
     end
 
-    def masked(value, mask)
+    def masked(value, field, mask, media)
       return if value.nil?
 
-      dump(mask ? mask.call(value) : value)
+      value = mask.call(value) if mask
+      return if value.nil?
+
+      media ? media.call(value, field) : dump(value)
     rescue StandardError
       MASK_FAILED
     end

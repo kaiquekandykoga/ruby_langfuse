@@ -31,6 +31,12 @@ class ConfigurationTest < Test::Unit::TestCase
                         LANGFUSE_TRACING_ENABLED: "False").tracing?
   end
 
+  def test_can_turn_media_uploads_off
+    assert_true config.media_upload_enabled
+    assert_false config(LANGFUSE_MEDIA_UPLOAD_ENABLED: "False").media_upload_enabled
+    assert_false config(LANGFUSE_MEDIA_UPLOAD_ENABLED: "0").media_upload_enabled
+  end
+
   def test_rejects_what_is_not_a_number
     assert_raise(RubyLangfuse::ConfigurationError) { config(LANGFUSE_TIMEOUT: "soon") }
   end

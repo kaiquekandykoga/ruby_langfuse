@@ -38,8 +38,8 @@ module RubyLangfuse
       request(:post, path, body:, retries:)
     end
 
-    def patch(path, body)
-      request(:patch, path, body:)
+    def patch(path, body, retries: false)
+      request(:patch, path, body:, retries:)
     end
 
     def put(path, body)
@@ -48,6 +48,27 @@ module RubyLangfuse
 
     def delete(path, **query)
       request(:delete, path, query:)
+    end
+
+    # A request to a presigned URL of a storage, which does not get the keys or the headers of Langfuse.
+    #
+    # @api private
+    # @return [Net::HTTPResponse] a successful one
+    def presigned(verb, url, body: nil, headers: {})
+      uri = URI(url)
+      request = REQUESTS.fetch(verb).new(uri)
+      headers.each { |name, value| request[name] = value }
+      request.body = body
+      with_retries(ATTEMPTS) do
+        response = perform(uri, request)
+        status = response.code.to_i
+        raise ApiError.for(status, response.body) unless status.between?(200, 299)
+
+        response
+      end
+    rescue URI::Error, ArgumentError
+      # Their messages have the URL, and its query is a secret.
+      raise ConnectionError.new("The presigned URL is not valid"), cause: nil
     end
 
     private
