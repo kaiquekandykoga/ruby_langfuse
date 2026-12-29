@@ -25,7 +25,7 @@ module RubyLangfuse
     def configure
       config = Configuration.new
       yield config if block_given?
-      replace_client(Client.new(config))
+      replace_client(Client.new(config))&.shutdown
       nil
     end
 
@@ -35,19 +35,22 @@ module RubyLangfuse
     end
 
     # Sends what is pending and stops the shared client. The next call to {client} creates another one.
-    def shutdown
-      replace_client(nil)
-      nil
+    #
+    # @param timeout [Numeric, nil] in seconds, for everything
+    # @return [Boolean] whether everything was sent
+    def shutdown(timeout: nil)
+      previous = replace_client(nil)
+      previous.nil? || previous.shutdown(timeout:)
     end
 
     private
 
+    # @return [Client, nil] the previous one
     def replace_client(client)
-      previous = @mutex.synchronize do
+      @mutex.synchronize do
         shut_down_at_exit if client
         @client.tap { @client = client }
       end
-      previous&.shutdown
     end
 
     def shut_down_at_exit

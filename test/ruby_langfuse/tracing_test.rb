@@ -187,4 +187,14 @@ class TracingTest < Test::Unit::TestCase
     scope = message.resource_spans.first.scope_spans.first
     assert_equal %w[langfuse-sdk a], [scope.scope.name, scope.spans.first.name]
   end
+
+  def test_names_the_service
+    client = new_client(service_name: "shop")
+    client.create_event("a")
+    assert_equal({ "service.name" => "shop" }, spans(client)["a"].resource.attribute_enumerator.to_h)
+
+    client = new_client
+    client.create_event("b")
+    assert_empty spans(client)["b"].resource.attribute_enumerator.to_h
+  end
 end

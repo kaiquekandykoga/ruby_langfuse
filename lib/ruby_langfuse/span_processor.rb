@@ -3,6 +3,7 @@
 require "opentelemetry/sdk"
 require "opentelemetry/exporter/otlp"
 
+require_relative "delivery"
 require_relative "propagation"
 require_relative "version"
 
@@ -24,13 +25,15 @@ module RubyLangfuse
       @logger = config.logger
       @filter = config.should_export_span || DEFAULT_FILTER
       @defaults = { Attributes::ENVIRONMENT => config.environment, Attributes::RELEASE => config.release }.compact
+      @delivery = Delivery.new(logger: config.logger)
       @exported_ids = Set.new
       @exported_ids_mutex = Mutex.new
       super(
         config.span_exporter || exporter(config),
         schedule_delay: config.flush_interval * 1000.0,
         max_export_batch_size: config.flush_at,
-        max_queue_size: [MAX_QUEUE_SIZE, config.flush_at].max
+        max_queue_size: [MAX_QUEUE_SIZE, config.flush_at].max,
+        metrics_reporter: @delivery
       )
     end
 
@@ -44,7 +47,22 @@ module RubyLangfuse
 
     def on_finish(span)
       @exported_ids_mutex.synchronize { @exported_ids.delete(span.context.span_id) }
-      super if export?(span)
+      return unless export?(span)
+
+      @delivery.expect if span.context.trace_flags.sampled?
+      super
+    end
+
+    # Sends every span that ended, and waits for the ones that the thread is sending, which force_flush does not.
+    #
+    # @param timeout [Numeric, nil] in seconds
+    # @return [Boolean] whether they were sent, and none was lost since the last call
+    def deliver(timeout: nil)
+      start = OpenTelemetry::Common::Utilities.timeout_timestamp
+      flushed = force_flush(timeout:) == OpenTelemetry::SDK::Trace::Export::SUCCESS
+      flushed &&= @delivery.wait(timeout: OpenTelemetry::Common::Utilities.maybe_timeout(timeout, start))
+      lost = @delivery.take_loss
+      flushed && !lost
     end
 
     private
@@ -80,7 +98,8 @@ module RubyLangfuse
           "x-langfuse-ingestion-version" => "4"
         },
         compression: "gzip",
-        timeout: config.timeout
+        timeout: config.timeout,
+        metrics_reporter: @delivery
       )
     end
   end

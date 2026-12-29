@@ -42,6 +42,7 @@ end
 | `base_url` | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` |
 | `environment` | `LANGFUSE_TRACING_ENVIRONMENT` | |
 | `release` | `LANGFUSE_RELEASE` | |
+| `service_name` | `OTEL_SERVICE_NAME` | |
 | `tracing_enabled` | `LANGFUSE_TRACING_ENABLED` | `true` |
 | `sample_rate` | `LANGFUSE_SAMPLE_RATE` | `1.0` |
 | `timeout` | `LANGFUSE_TIMEOUT` | `5` seconds |
@@ -126,7 +127,21 @@ It does not see error messages, or what is given to `propagate_attributes`.
 ### Sending
 
 Data is sent by a thread, and the rest when the process ends. Where the process may be stopped or frozen before that, as
-in serverless functions, call `RubyLangfuse.flush`.
+in serverless functions, call `RubyLangfuse.flush`. It returns whether everything was sent, also what the thread sent
+since the last call:
+
+```ruby
+warn "Some traces or scores were lost" unless RubyLangfuse.flush(timeout: 10)
+```
+
+The timeout is in seconds, for traces and scores together. `RubyLangfuse.shutdown` does the same and stops the client.
+
+What could not be sent is logged to `logger`. OpenTelemetry also logs its own errors, to standard output by default. That
+logger is shared by the whole process, so the gem does not change it:
+
+```ruby
+OpenTelemetry.logger = Logger.new($stderr)
+```
 
 ## Prompts
 
@@ -200,7 +215,7 @@ config.should_export_span = ->(span) { span.instrumentation_scope.name.start_wit
 ```
 
 The spans of this gem also go to the other exporters of that provider. The provider decides the sampling, so
-`sample_rate` is not used.
+`sample_rate` is not used, and its resource has the name of the service, so `service_name` is not used either.
 
 ## What is not here yet
 

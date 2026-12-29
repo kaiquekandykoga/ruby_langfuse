@@ -18,13 +18,14 @@ module RubyLangfuse
       @send_mutex = Mutex.new
       @wake_up = ConditionVariable.new
       @closed = false
+      @lost = false
       @pid = Process.pid
     end
 
     def push(score)
       @mutex.synchronize do
-        return @logger.warn("A score was dropped: the client is shut down") if @closed
-        return @logger.warn("A score was dropped: #{MAX_SIZE} are waiting already") if @scores.size >= MAX_SIZE
+        return drop("the client is shut down") if @closed
+        return drop("#{MAX_SIZE} are waiting already") if @scores.size >= MAX_SIZE
 
         start_thread
         @scores << score
@@ -33,12 +34,11 @@ module RubyLangfuse
     end
 
     # Sends every score that is waiting.
+    #
+    # @return [Boolean] whether they were sent, and none was lost since the last call
     def flush
-      @send_mutex.synchronize do
-        until (batch = @mutex.synchronize { @scores.shift(BATCH_SIZE) }).empty?
-          deliver(batch)
-        end
-      end
+      send_waiting
+      @mutex.synchronize { !@lost.tap { @lost = false } }
     end
 
     def shutdown
@@ -51,11 +51,26 @@ module RubyLangfuse
 
     private
 
+    def drop(reason)
+      @lost = true
+      @logger.warn("A score was dropped: #{reason}")
+      nil
+    end
+
+    def send_waiting
+      @send_mutex.synchronize do
+        until (batch = @mutex.synchronize { @scores.shift(BATCH_SIZE) }).empty?
+          @mutex.synchronize { @lost = true } unless deliver(batch)
+        end
+      end
+    end
+
     # A process that was forked has a copy of the scores, which the parent sends, but not the thread.
     def start_thread
       if @pid != Process.pid
         @pid = Process.pid
         @scores.clear
+        @lost = false
         @send_mutex = Mutex.new
       end
       @thread = Thread.new { work } unless @thread&.alive?
@@ -64,18 +79,21 @@ module RubyLangfuse
     def work
       until @closed
         @mutex.synchronize { @wake_up.wait(@mutex, @interval) if @scores.size < BATCH_SIZE && !@closed }
-        flush
+        send_waiting
       end
     end
 
     # A score has an id, so sending it again after a failure does not duplicate it.
+    #
+    # @return [Boolean] whether Langfuse accepted all of them
     def deliver(batch)
       result = @api.post(PATH, batch, retries: true)
-      return unless result.is_a?(Hash) && result["errors"]
-
-      result["errors"].each { |error| @logger.error("Langfuse rejected a score: #{error["message"]}") }
+      errors = (result["errors"] if result.is_a?(Hash)) || []
+      errors.each { |error| @logger.error("Langfuse rejected a score: #{error["message"]}") }
+      errors.empty?
     rescue StandardError => e
       @logger.error("#{batch.size} scores were not sent: #{e.message}")
+      false
     end
   end
 end
