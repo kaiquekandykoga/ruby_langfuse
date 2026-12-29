@@ -20,6 +20,14 @@ class PromptsTest < Test::Unit::TestCase
     assert_equal [1, { "model" => "m" }, false], [prompt.version, prompt.config, prompt.fallback?]
   end
 
+  def test_finds_variables_between_unusual_braces
+    prompt = RubyLangfuse::Prompt.fallback("greet", "{{{name}}} {{}} {{a\nb}} {{ {{name}} }} {{name}}} {{é}} {{open")
+
+    assert_equal "{{{name}}} {{}} {{a\nb}} {{ {{name}} }} Ana} ok {{open", prompt.compile(name: "Ana", "é": "ok")
+    assert_equal ["{name", "", "a\nb", "{{name", "name", "é"], prompt.variables
+    ["no variables", ""].each { |plain| assert_equal plain, RubyLangfuse::Prompt.fallback("greet", plain).compile }
+  end
+
   def test_compiles_chat
     messages = [{ type: "message", role: "system", content: "You are {{who}}" },
                 { type: "placeholder", name: "history" }, { type: "placeholder", name: "more" }]

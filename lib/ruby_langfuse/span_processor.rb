@@ -3,6 +3,7 @@
 require "opentelemetry/sdk"
 require "opentelemetry/exporter/otlp"
 
+require_relative "attributes"
 require_relative "delivery"
 require_relative "propagation"
 require_relative "version"
