@@ -6,6 +6,7 @@ require "opentelemetry/sdk"
 require_relative "api"
 require_relative "client/datasets"
 require_relative "client/experiments"
+require_relative "client/integrations"
 require_relative "client/prompts"
 require_relative "client/scores"
 require_relative "client/tracing"
@@ -25,11 +26,17 @@ module RubyLangfuse
     include Prompts
     include Datasets
     include Experiments
+    include Integrations
 
     # @return [Configuration]
     attr_reader :config
     # @return [Api] for the endpoints that have no method here
     attr_reader :api
+    # For the libraries that create spans of their own, so that they are sent to Langfuse too.
+    #
+    # @return [OpenTelemetry::Trace::TracerProvider] the one of the config, or the own one of this client. When tracing
+    #   is off, one that records nothing.
+    attr_reader :tracer_provider
 
     # @param config [Configuration]
     def initialize(config = Configuration.new)
@@ -102,6 +109,7 @@ module RubyLangfuse
         config.logger.warn("Tracing is off: public_key and secret_key are not set") if config.tracing_enabled
         provider = OpenTelemetry::Trace::TracerProvider.new
       end
+      @tracer_provider = provider
       @tracer = provider.tracer(SpanProcessor::TRACER_NAME, VERSION)
     end
 

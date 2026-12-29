@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `trace_openai`, which records the chat completions, responses and embeddings of the official openai gem, also the
+  streamed ones.
+- `tracer_provider`, to send the spans of the anthropic and ruby_llm gems, and of other OpenTelemetry libraries.
 - `run_experiment`, which runs a task over a dataset or local data, traces each item, scores it with evaluators and
   groups the traces as an experiment in Langfuse.
 - `dataset_items` accepts `version:`, to read the items as they were at a time.

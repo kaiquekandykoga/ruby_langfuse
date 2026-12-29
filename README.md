@@ -252,6 +252,43 @@ RubyLangfuse.api.get("/api/public/v2/observations", traceId: trace_id)
 
 Errors are subclasses of `RubyLangfuse::Error`, as `RubyLangfuse::NotFoundError` and `RubyLangfuse::ConnectionError`.
 
+## Integrations
+
+### OpenAI
+
+For the official [openai](https://github.com/openai/openai-ruby) gem:
+
+```ruby
+openai = RubyLangfuse.trace_openai(OpenAI::Client.new)
+openai.chat.completions.create(model: "my-model", messages: [{ role: "user", content: "Hi" }])
+```
+
+`chat.completions`, `responses` and `embeddings` of this client are recorded with their input, output, model and token
+usage, also when streamed. A stream is recorded once it was read to its end or closed. OpenAI only tells the usage of a
+streamed chat completion with `stream_options: { include_usage: true }`. `chat.completions.run_tools` is not recorded.
+Call `trace_openai` again after `RubyLangfuse.configure`.
+
+### Anthropic
+
+The [anthropic](https://github.com/anthropics/anthropic-sdk-ruby) gem creates its own spans:
+
+```ruby
+anthropic = Anthropic::Client.new(
+  open_telemetry: { tracer_provider: RubyLangfuse.tracer_provider, traces: { content_mode: :content } }
+)
+```
+
+### RubyLLM
+
+[RubyLLM](https://rubyllm.com) uses the global tracer provider of OpenTelemetry:
+
+```ruby
+OpenTelemetry.tracer_provider = RubyLangfuse.tracer_provider
+RubyLLM::OpenTelemetry.enable(content: true)
+```
+
+If your application configures OpenTelemetry itself, give its provider to `config.tracer_provider` instead, as below.
+
 ## OpenTelemetry
 
 By default, the client has its own `TracerProvider` and does not touch the one of your application. To also send the LLM
@@ -273,8 +310,7 @@ The spans of this gem also go to the other exporters of that provider. The provi
 
 ## What is not here yet
 
-Compared to the official SDKs: uploads of media, and
-integrations with LLM libraries.
+Compared to the official SDKs: uploads of media.
 
 ## Development
 
