@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `run_experiment`, which runs a task over a dataset or local data, traces each item, scores it with evaluators and
+  groups the traces as an experiment in Langfuse.
+- `dataset_items` accepts `version:`, to read the items as they were at a time.
 - `propagation_headers` and `continue_trace`, to keep one trace across services with the W3C trace context and baggage
   headers, with the same baggage names as the Python and JavaScript SDKs.
 - `propagate_attributes(as_baggage: true)`, to send the attributes with OpenTelemetry HTTP instrumentation.

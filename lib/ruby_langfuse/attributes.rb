@@ -32,6 +32,17 @@ module RubyLangfuse
     AS_ROOT = "langfuse.internal.as_root"
     IS_APP_ROOT = "langfuse.internal.is_app_root"
 
+    EXPERIMENT_ID = "langfuse.experiment.id"
+    EXPERIMENT_NAME = "langfuse.experiment.name"
+    EXPERIMENT_METADATA = "langfuse.experiment.metadata"
+    EXPERIMENT_DATASET_ID = "langfuse.experiment.dataset.id"
+    EXPERIMENT_ITEM_ID = "langfuse.experiment.item.id"
+    EXPERIMENT_ITEM_METADATA = "langfuse.experiment.item.metadata"
+    EXPERIMENT_ITEM_ROOT_OBSERVATION_ID = "langfuse.experiment.item.root_observation_id"
+    EXPERIMENT_DESCRIPTION = "langfuse.experiment.description"
+    EXPERIMENT_ITEM_EXPECTED_OUTPUT = "langfuse.experiment.item.expected_output"
+    EXPERIMENT_ITEM_VERSION = "langfuse.experiment.item.version"
+
     LEVELS = %w[DEBUG DEFAULT WARNING ERROR].freeze
     MASK_FAILED = "<fully masked due to failed mask function>"
 
@@ -76,6 +87,8 @@ module RubyLangfuse
       raise ArgumentError, "unknown level #{level.inspect}, expected one of #{LEVELS.join(", ")}"
     end
 
+    # @api private
+    # @return [String, nil] the value as an attribute, after the mask
     def masked(value, mask)
       return if value.nil?
 
@@ -83,7 +96,6 @@ module RubyLangfuse
     rescue StandardError
       MASK_FAILED
     end
-    private_class_method :masked
 
     def dump(value)
       Serializer.dump(value) unless value.nil?

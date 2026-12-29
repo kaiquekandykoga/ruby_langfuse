@@ -5,6 +5,7 @@ require "opentelemetry/sdk"
 
 require_relative "api"
 require_relative "client/datasets"
+require_relative "client/experiments"
 require_relative "client/prompts"
 require_relative "client/scores"
 require_relative "client/tracing"
@@ -23,6 +24,7 @@ module RubyLangfuse
     include Scores
     include Prompts
     include Datasets
+    include Experiments
 
     # @return [Configuration]
     attr_reader :config

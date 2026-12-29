@@ -123,8 +123,7 @@ module RubyLangfuse
 
       # @return [String] the page of a trace. The first call makes a request, to get the id of the project.
       def trace_url(trace_id)
-        @project_id ||= api.get("/api/public/projects").fetch("data").first.fetch("id")
-        "#{config.base_url.chomp("/")}/project/#{@project_id}/traces/#{trace_id}"
+        "#{config.base_url.chomp("/")}/project/#{project_id}/traces/#{trace_id}"
       end
 
       # @api private
@@ -133,6 +132,11 @@ module RubyLangfuse
       end
 
       private
+
+      # @return [String] of the project of the keys
+      def project_id
+        @project_id ||= api.get("/api/public/projects").fetch("data").first.fetch("id")
+      end
 
       def type_name(type)
         name = type.to_s

@@ -216,6 +216,32 @@ RubyLangfuse.create_dataset_item(dataset_name: "questions", input: "2 + 2?", exp
 RubyLangfuse.dataset_items("questions").each { |item| puts item["input"] }
 ```
 
+## Experiments
+
+Run your application on a dataset, or on data of your own, and compare the runs in Langfuse:
+
+```ruby
+exact = ->(output:, expected_output:, **) { { name: "exact", value: output == expected_output } }
+accuracy = lambda do |item_results:|
+  values = item_results.flat_map { |result| result.evaluations.map(&:value) }
+  { name: "accuracy", value: values.count(true).fdiv(values.size) } unless values.empty?
+end
+
+result = RubyLangfuse.run_experiment(
+  name: "capitals", data: RubyLangfuse.dataset_items("questions"),
+  evaluators: [exact], run_evaluators: [accuracy], max_concurrency: 5
+) { |item| answer(item.input) }
+
+result.experiment_url
+```
+
+The data can also be `[{ input: "France", expected_output: "Paris" }]`. Each item runs in a thread and has its own
+trace. An item that fails has its exception in `result.item_results[i].error`, and does not stop the others. With
+tracing disabled, the block and the evaluators still run and nothing is sent.
+
+`RubyLangfuse.dataset_items("questions", version: time)` reads a dataset as it was at a time. Give the same
+`dataset_version: time` to `run_experiment` to record it.
+
 ## Other endpoints
 
 `RubyLangfuse.api` calls any endpoint of the [API](https://api.reference.langfuse.com):
@@ -247,7 +273,7 @@ The spans of this gem also go to the other exporters of that provider. The provi
 
 ## What is not here yet
 
-Compared to the official SDKs: uploads of media, the experiment runner, and
+Compared to the official SDKs: uploads of media, and
 integrations with LLM libraries.
 
 ## Development
