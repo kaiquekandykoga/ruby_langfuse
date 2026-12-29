@@ -222,23 +222,26 @@ module RubyLangfuse
 
     # Sends what is pending, and waits for it. Call it at the end of short processes, as of a serverless function.
     #
-    # @param timeout [Numeric, nil] in seconds, for the traces
-    # @return [Boolean] whether the traces were sent
+    # @param timeout [Numeric, nil] in seconds, for everything. What is not sent by then goes on in a thread.
+    # @return [Boolean] whether everything was sent, also what was sent from a thread since the last call
     def flush(timeout: nil)
-      @scores.flush
-      @processor.nil? || @processor.force_flush(timeout:) == OpenTelemetry::SDK::Trace::Export::SUCCESS
+      within(timeout) { send_pending(timeout) }
     end
 
     # Sends what is pending and stops the threads. The client cannot be used after it.
     #
-    # @param timeout [Numeric, nil] in seconds, for the traces
+    # @param timeout [Numeric, nil] in seconds, for everything
+    # @return [Boolean] whether everything was sent, also what was sent from a thread since the last {flush}
     def shutdown(timeout: nil)
-      return if @stopped
+      return @sent_all if @stopped
 
       @stopped = true
-      @scores.shutdown
-      @processor&.shutdown(timeout:)
-      nil
+      @sent_all = false
+      @sent_all = within(timeout) do
+        sent = send_pending(timeout)
+        @processor&.shutdown(timeout:)
+        @scores.shutdown && sent
+      end
     end
 
     # @api private
@@ -247,6 +250,24 @@ module RubyLangfuse
     end
 
     private
+
+    # The traces go first, as a score is of no use without its trace.
+    def send_pending(timeout)
+      traces = @processor.nil? || @processor.deliver(timeout:)
+      @scores.flush && traces
+    end
+
+    # On a thread, because the requests of the scores and the pauses between retries do not know the timeout. The thread
+    # is not killed, which could leave a connection in the middle of a response.
+    def within(timeout, &)
+      return yield unless timeout
+
+      thread = Thread.new(&)
+      return thread.value if thread.join(timeout)
+
+      config.logger.error("not everything was sent in #{timeout} seconds")
+      false
+    end
 
     def start_tracing
       if config.tracing?
@@ -262,7 +283,8 @@ module RubyLangfuse
     # The sampler looks only at the trace id, so that a trace is sent whole or not at all.
     def own_provider
       sampler = OpenTelemetry::SDK::Trace::Samplers.trace_id_ratio_based(config.sample_rate)
-      OpenTelemetry::SDK::Trace::TracerProvider.new(sampler:)
+      resource = OpenTelemetry::SDK::Resources::Resource.create({ "service.name" => config.service_name }.compact)
+      OpenTelemetry::SDK::Trace::TracerProvider.new(sampler:, resource:)
     end
 
     def type_name(type)

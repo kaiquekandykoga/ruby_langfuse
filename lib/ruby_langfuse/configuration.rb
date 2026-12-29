@@ -18,6 +18,9 @@ module RubyLangfuse
     attr_accessor :environment
     # @return [String, nil] LANGFUSE_RELEASE, as the commit that is deployed
     attr_accessor :release
+    # @return [String, nil] OTEL_SERVICE_NAME, the application that the traces come from. With {tracer_provider}, the
+    #   resource of that provider has it.
+    attr_accessor :service_name
     # @return [Boolean] LANGFUSE_TRACING_ENABLED; without it, traces and scores are not sent
     attr_accessor :tracing_enabled
     # @return [Float] LANGFUSE_SAMPLE_RATE, the part of the traces to send, from 0 to 1
@@ -51,6 +54,7 @@ module RubyLangfuse
       @base_url = read("LANGFUSE_BASE_URL") || read("LANGFUSE_HOST") || DEFAULT_BASE_URL
       @environment = read("LANGFUSE_TRACING_ENVIRONMENT")
       @release = read("LANGFUSE_RELEASE")
+      @service_name = read("OTEL_SERVICE_NAME")
       @tracing_enabled = !%w[false 0].include?(read("LANGFUSE_TRACING_ENABLED")&.downcase)
       @sample_rate = number("LANGFUSE_SAMPLE_RATE", 1.0)
       @timeout = number("LANGFUSE_TIMEOUT", 5.0)

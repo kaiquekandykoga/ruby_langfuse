@@ -3,6 +3,23 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0]
+
+### Added
+
+- `service_name`, which is also read from `OTEL_SERVICE_NAME`.
+- `shutdown` returns whether everything was sent, and `RubyLangfuse.shutdown` accepts a timeout.
+- Spans that could not be sent are logged to `logger`, with the reason.
+
+### Changed
+
+- `flush` also returns false when scores were not sent.
+- The timeout of `flush` and `shutdown` is for traces and scores together, with the pauses between retries.
+
+### Fixed
+
+- `flush` waits for the spans that the thread is sending, and tells when some that it sent before were lost.
+
 ## [0.1.0]
 
 ### Added
@@ -13,4 +30,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Scores, sent in the background.
 - Datasets and their items.
 
+[0.2.0]: https://github.com/kaiquekandykoga/ruby_langfuse/releases/tag/v0.2.0
 [0.1.0]: https://github.com/kaiquekandykoga/ruby_langfuse/releases/tag/v0.1.0

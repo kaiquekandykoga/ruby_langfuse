@@ -16,6 +16,11 @@ class ConfigurationTest < Test::Unit::TestCase
     assert_true config.tracing?
   end
 
+  def test_reads_the_service_name_of_opentelemetry
+    assert_equal "shop", config(OTEL_SERVICE_NAME: "shop").service_name
+    assert_nil config.service_name
+  end
+
   def test_has_defaults
     assert_equal "https://cloud.langfuse.com", config.base_url
     assert_false config.tracing?

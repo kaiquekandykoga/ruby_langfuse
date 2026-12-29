@@ -25,6 +25,12 @@ class RubyLangfuseTest < Test::Unit::TestCase
     assert_equal ["a"], exporter.finished_spans.map(&:name)
   end
 
+  def test_shutdown_tells_whether_everything_was_sent
+    assert_true RubyLangfuse.shutdown
+    RubyLangfuse.configure { |config| config.tracing_enabled = false }
+    assert_true RubyLangfuse.shutdown(timeout: 1)
+  end
+
   def test_configuring_again_stops_the_previous_client
     RubyLangfuse.configure { |config| config.tracing_enabled = false }
     previous = RubyLangfuse.client
