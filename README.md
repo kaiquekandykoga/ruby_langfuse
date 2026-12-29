@@ -345,7 +345,7 @@ bundle install
 bundle exec rake # tests and lint
 ```
 
-To release, change `lib/ruby_langfuse/version.rb` and `CHANGELOG.md`, and run `bundle install` to update `Gemfile.lock`.
+To release, change `lib/ruby_langfuse/version.rb`, and run `bundle install` to update `Gemfile.lock`.
 When the new version reaches `master`, a workflow runs the tests, makes the release on GitHub and publishes the gem.
 
 ## License
