@@ -103,8 +103,8 @@ class ClientMediaTest < Test::Unit::TestCase
     assert_equal media.sha256_hash, headers["x-amz-checksum-sha256"]
   end
 
-  def test_gives_google_cloud_storage_only_the_content_type
-    url = "https://storage.googleapis.com/bucket/object?signature=x"
+  # @return [Array<String>] the names of the headers that the storage at the URL got
+  def headers_sent_to(url)
     stub_request(:post, "#{BASE_URL}/api/public/media")
       .to_return(body: JSON.generate(uploadUrl: url, mediaId: media.id))
     headers = nil
@@ -115,9 +115,24 @@ class ClientMediaTest < Test::Unit::TestCase
     client = new_client
     observe_media(client)
     client.flush
+    headers
+  end
+
+  data("host" => "storage.googleapis.com", "bucket" => "bucket.storage.googleapis.com",
+       "port" => "storage.googleapis.com:8443", "upper case" => "Storage.GoogleAPIs.com")
+  def test_gives_google_cloud_storage_only_the_content_type(host)
+    headers = headers_sent_to("https://#{host}/bucket/object?signature=x")
 
     assert_include headers, "content-type"
     assert_empty headers.grep(/\Ax-/)
+  end
+
+  data("longer domain" => "storage.googleapis.com.example.org", "longer name" => "evilstorage.googleapis.com")
+  def test_gives_a_host_that_only_looks_like_google_cloud_storage_the_checksum(host)
+    headers = headers_sent_to("https://#{host}/bucket/object?signature=x")
+
+    assert_include headers, "x-ms-blob-type"
+    assert_include headers, "x-amz-checksum-sha256"
   end
 
   def test_does_not_upload_what_is_there_already

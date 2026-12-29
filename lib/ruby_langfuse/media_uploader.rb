@@ -42,9 +42,14 @@ module RubyLangfuse
       headers = { "Content-Type" => media.content_type }
       # Google Cloud Storage, of self-hosted servers, refuses them.
       # Not parsed with URI, as its error messages have the whole URL, of which the query is a secret.
-      return headers if url[%r{\A\w+://[^/?#]*}].to_s.include?("storage.googleapis.com")
+      return headers if google_cloud_storage?(url)
 
       headers.merge!("x-ms-blob-type" => "BlockBlob", "x-amz-checksum-sha256" => media.sha256_hash)
+    end
+
+    def google_cloud_storage?(url)
+      host = url[%r{\A\w+://(?:[^/?#]*@)?([^/?#:]*)}, 1].to_s.downcase
+      host == "storage.googleapis.com" || host.end_with?(".storage.googleapis.com")
     end
 
     def report(media, status, error, seconds)
