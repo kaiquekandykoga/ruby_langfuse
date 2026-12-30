@@ -41,6 +41,23 @@ module RubyLangfuse
       synchronize { @lost.tap { @lost = false } }
     end
 
+    # Tells of a span that no request can take. It does not count it as settled, as the processor does that for the
+    # whole batch that it is in.
+    #
+    # @api private
+    def lose_too_large(name, bytes)
+      lose_unsettled("1 spans were not sent: #{name.inspect} is larger than the server accepts (413), " \
+                     "with #{bytes} bytes before compression")
+    end
+
+    # Tells of the spans of a split batch that are not sent, as a request for some of them failed. As {#lose_too_large},
+    # it does not count them as settled.
+    #
+    # @api private
+    def lose_part(count, status)
+      lose_unsettled(not_sent(count, "export-failure", status))
+    end
+
     # @api private
     def add_to_counter(metric, increment: 1, labels: {})
       case metric
@@ -74,9 +91,18 @@ module RubyLangfuse
         next if reason == "buffer-full" && @full
 
         @full = reason == "buffer-full"
-        "#{count} spans were not sent: #{reason}#{" (#{@failure})" if @failure}"
+        not_sent(count, reason, @failure)
       end
       @logger.error(message) if message
+    end
+
+    def lose_unsettled(message)
+      synchronize { @lost = true }
+      @logger.error(message)
+    end
+
+    def not_sent(count, reason, status)
+      "#{count} spans were not sent: #{reason}#{" (#{status})" if status}"
     end
 
     def settle(count)

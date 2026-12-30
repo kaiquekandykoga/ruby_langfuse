@@ -182,6 +182,9 @@ warn "Some data was lost" unless RubyLangfuse.flush(timeout: 10)
 
 The timeout is in seconds, for traces, scores and media together. `RubyLangfuse.shutdown` does the same and stops the client.
 
+When the server answers that a request is too large (413), its spans are sent again in smaller ones. A span that is too
+large on its own is lost, and its name and size are logged.
+
 What could not be sent is logged to `logger`. OpenTelemetry also logs its own errors, to standard output by default. That
 logger is shared by the whole process, so the gem does not change it:
 
