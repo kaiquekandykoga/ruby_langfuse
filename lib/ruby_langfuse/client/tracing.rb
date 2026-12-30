@@ -16,13 +16,17 @@ module RubyLangfuse
       #
       # @param name [String]
       # @param as_type [Symbol, String] one of {Observation::TYPES}
+      # @param capture_output [Boolean] whether the result of the block becomes the output, when it is not nil and no
+      #   output was set on the observation
       # @param options what {start_observation} accepts
       # @yieldparam observation [Observation]
       # @return [Object] the result of the block
-      def observe(name, as_type: :span, **)
+      def observe(name, as_type: :span, capture_output: config.capture_output, **)
         observation = start_observation(name, as_type:, **)
         begin
-          observation.activate { yield observation }
+          result = observation.activate { yield observation }
+          observation.capture(result) if capture_output
+          result
         rescue Exception => e # rubocop:disable Lint/RescueException
           observation.fail(e)
           raise
@@ -48,7 +52,7 @@ module RubyLangfuse
         span = @tracer.start_span(name.to_s, with_parent: parent_context(trace_id, parent_observation_id),
                                              start_timestamp: start_time, attributes:)
         queue_media(media, span)
-        Observation.new(self, span, metadata: fields[:metadata])
+        Observation.new(self, span, metadata: fields[:metadata], output: fields[:output])
       end
 
       # Records something that has no duration.
@@ -61,6 +65,8 @@ module RubyLangfuse
 
       # Adds attributes to the current observation and to every one that is created during the block. Values have at
       # most 200 characters. Langfuse needs them on each observation, so call it as early as possible.
+      #
+      # A new thread or fiber starts without them: see {bind_context}.
       #
       # @param user_id [String]
       # @param session_id [String] groups traces, as the ones of a conversation
@@ -103,6 +109,32 @@ module RubyLangfuse
       def continue_trace(headers)
         context = Propagation.extract(headers, OpenTelemetry::Context.current)
         OpenTelemetry::Context.with_current(context) { yield }
+      end
+
+      # For code that is deep inside of a block of {observe}, as in
+      # current_observation&.update(metadata: { attempts: 2 }).
+      #
+      # A new thread or fiber starts without one: see {bind_context}.
+      #
+      # @return [Observation, nil] the innermost observation of this gem whose block is running
+      def current_observation
+        Observation.current
+      end
+
+      # The context of OpenTelemetry belongs to the current fiber, so a new thread or fiber, as one of a pool, starts
+      # without the current observation, the trace and the attributes of {propagate_attributes}. This takes them along,
+      # as in Thread.new(&bind_context { work }).
+      #
+      # @return [Proc] that runs the block in the context of the moment of this call, with its own arguments, and
+      #   returns what the block returns
+      # @raise [ArgumentError] without a block
+      def bind_context(&block)
+        raise ArgumentError, "bind_context needs a block" unless block
+
+        context = OpenTelemetry::Context.current
+        proc do |*arguments, **options|
+          OpenTelemetry::Context.with_current(context) { block.call(*arguments, **options) }
+        end
       end
 
       # @return [String, nil] the id of the current trace

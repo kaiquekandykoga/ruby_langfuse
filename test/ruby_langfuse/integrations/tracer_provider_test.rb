@@ -20,6 +20,18 @@ class TracerProviderTest < Test::Unit::TestCase
     assert_equal(["chat"], spans(client).keys)
   end
 
+  # As the ones of code execution, which have no gen_ai.* attribute.
+  def test_every_span_of_ruby_llm_is_sent
+    client = new_client
+
+    client.tracer_provider.tracer("ruby_llm").start_span("execute ruby",
+                                                         attributes: { "ruby_llm.code_execution.language" => "ruby" })
+          .finish
+    client.tracer_provider.tracer("other").start_span("query").finish
+
+    assert_equal(["execute ruby"], spans(client).keys)
+  end
+
   def test_tracer_provider_records_nothing_when_tracing_is_off
     client = new_client(tracing_enabled: false)
 

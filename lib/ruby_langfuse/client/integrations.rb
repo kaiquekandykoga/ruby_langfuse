@@ -8,6 +8,8 @@ module RubyLangfuse
     module Integrations
       # Makes this client of the official openai gem record its chat completions, responses and embeddings, also the
       # streamed ones. Only this instance is changed. A stream is recorded once it was read to its end or closed.
+      # chat.completions.run_tools is an agent observation, with a generation for each round and a tool observation for
+      # each call of a handler.
       #
       # @param openai_client [OpenAI::Client]
       # @return [OpenAI::Client] the same one

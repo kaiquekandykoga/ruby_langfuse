@@ -11,7 +11,8 @@ module RubyLangfuse
   # Attributes that every span created inside of a block gets, such as the user. Langfuse filters and sums by
   # observation, so they must be on each one and not only on the first.
   #
-  # They live in the context of OpenTelemetry, which belongs to the current fiber: a new thread starts without them.
+  # They live in the context of OpenTelemetry, which belongs to the current fiber: a new thread starts without them,
+  # unless its block is bound with {Client#bind_context}.
   module Propagation
     MAX_LENGTH = 200
     CONTEXT_KEY = OpenTelemetry::Context.create_key("langfuse.propagated")

@@ -2,9 +2,12 @@
 
 require "opentelemetry/exporter/otlp"
 
+require_relative "truncation"
+
 module RubyLangfuse
-  # The OTLP exporter, which sends a batch in two halves when the server says that its request is too large (413). It is
-  # the metrics reporter of that exporter, which is the only way to know the status of a request.
+  # The OTLP exporter, which sends a batch in two halves when the server says that its request is too large (413), and a
+  # span that is too large on its own with its long attributes cut. It is the metrics reporter of that exporter, which
+  # is the only way to know the status of a request.
   #
   # @api private
   class SplittingExporter
@@ -26,24 +29,26 @@ module RubyLangfuse
     #   are lost after a split
     def export(spans, timeout: nil)
       start = OpenTelemetry::Common::Utilities.timeout_timestamp
+      remaining = -> { OpenTelemetry::Common::Utilities.maybe_timeout(timeout, start) }
       parts = [spans]
       until parts.empty?
         part = parts.shift
-        result = request(part, OpenTelemetry::Common::Utilities.maybe_timeout(timeout, start))
+        result = request(part, remaining.call)
         next if result == SUCCESS
 
-        if @failure != "413"
-          return result if part.equal?(spans)
-
-          @delivery.lose_part(part.size + parts.sum(&:size), @failure)
-          break
+        if @failure == "413"
+          if part.size > 1
+            parts.unshift(*part.each_slice((part.size + 1) / 2))
+            next
+          end
+          result = send_truncated(part.first, remaining.call)
+          next unless result
         end
 
-        if part.size > 1
-          parts.unshift(*part.each_slice((part.size + 1) / 2))
-        else
-          @delivery.lose_too_large(part.first.name, @size)
-        end
+        return result if part.equal?(spans)
+
+        @delivery.lose_part(part.size + parts.sum(&:size), @failure)
+        break
       end
       # Also when spans were lost. The result is for the whole batch, so a failure would make the processor report
       # the spans that were sent as lost too, and make force_flush stop before the next batches. The delivery knows of
@@ -67,6 +72,24 @@ module RubyLangfuse
     def observe_value(metric, value:, labels: {}); end
 
     private
+
+    # Tries once more with a span that is too large on its own.
+    #
+    # @return [Integer, nil] nil when the delivery was told what became of the span, and else the failure, which is not
+    #   one of its size
+    def send_truncated(span, timeout)
+      bytes = @size
+      truncated = Truncation.apply(span)
+      result = truncated && request([truncated], timeout)
+      if result == SUCCESS
+        @delivery.tell_truncated(span.name)
+      elsif result.nil? || @failure == "413"
+        @delivery.lose_too_large(span.name, bytes)
+      else
+        return result
+      end
+      nil
+    end
 
     def request(spans, timeout)
       # The exporter can fail without a reason, so the one of an earlier request must not be taken for it.

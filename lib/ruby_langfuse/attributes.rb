@@ -23,6 +23,8 @@ module RubyLangfuse
     USAGE_DETAILS = "langfuse.observation.usage_details"
     COST_DETAILS = "langfuse.observation.cost_details"
     COMPLETION_START_TIME = "langfuse.observation.completion_start_time"
+    EXCEPTION_TYPE = "#{METADATA}.exception_type".freeze
+    EXCEPTION_STACKTRACE = "#{METADATA}.exception_stacktrace".freeze
     PROMPT_NAME = "langfuse.observation.prompt.name"
     PROMPT_VERSION = "langfuse.observation.prompt.version"
 
@@ -42,6 +44,10 @@ module RubyLangfuse
     EXPERIMENT_DESCRIPTION = "langfuse.experiment.description"
     EXPERIMENT_ITEM_EXPECTED_OUTPUT = "langfuse.experiment.item.expected_output"
     EXPERIMENT_ITEM_VERSION = "langfuse.experiment.item.version"
+
+    # Of the semantic conventions of OpenTelemetry, which other libraries use.
+    ERROR_TYPE = "error.type"
+    TIME_TO_FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"
 
     LEVELS = %w[DEBUG DEFAULT WARNING ERROR].freeze
     MASK_FAILED = "<fully masked due to failed mask function>"

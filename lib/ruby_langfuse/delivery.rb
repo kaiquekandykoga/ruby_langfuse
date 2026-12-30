@@ -50,6 +50,14 @@ module RubyLangfuse
                      "with #{bytes} bytes before compression")
     end
 
+    # Tells of a span that was sent without a part of its data. As it did not all get there, it counts as a loss.
+    #
+    # @api private
+    def tell_truncated(name)
+      lose_unsettled("the span #{name.inspect} was sent with truncated attributes, as it is larger than the server " \
+                     "accepts (413)")
+    end
+
     # Tells of the spans of a split batch that are not sent, as a request for some of them failed. As {#lose_too_large},
     # it does not count them as settled.
     #
