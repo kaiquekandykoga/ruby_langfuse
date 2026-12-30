@@ -50,6 +50,7 @@ end
 | `flush_at` | `LANGFUSE_FLUSH_AT` | `512` spans |
 | `flush_interval` | `LANGFUSE_FLUSH_INTERVAL` | `5` seconds |
 | `prompt_cache_ttl` | `LANGFUSE_PROMPT_CACHE_DEFAULT_TTL_SECONDS` | `60` seconds |
+| `capture_output` | | `false`, see [Tracing](#tracing) |
 | `mask` | | |
 | `logger` | | warnings to standard error |
 | `tracer_provider`, `should_export_span` | | see [OpenTelemetry](#opentelemetry) |
@@ -82,7 +83,22 @@ end
 ```
 
 The types are `span` (the default), `generation`, `event`, `embedding`, `agent`, `tool`, `chain`, `retriever`,
-`guardrail` and `evaluator`. An exception marks the observation as failed, and is raised again.
+`guardrail` and `evaluator`. An exception marks the observation as failed, and is raised again. Its type and backtrace,
+with the ones of its causes, are in the metadata as `exception_type` and `exception_stacktrace`.
+
+With `capture_output: true`, the result of the block becomes the output, unless it is `nil` or an output was set. Set
+`config.capture_output = true` to do it for every `observe`:
+
+```ruby
+RubyLangfuse.observe("search", as_type: :retriever, input: question, capture_output: true) { search(question) }
+```
+
+Code that is called inside of a block can add to its observation without receiving it:
+
+```ruby
+RubyLangfuse.current_observation&.update(metadata: { cache: "miss" })
+RubyLangfuse.current_observation&.score(name: "relevance", value: 0.9)
+```
 
 When a block does not fit, end the observation by hand:
 
@@ -102,8 +118,20 @@ end
 
 Every observation created in the block gets the attributes. Values have at most 200 characters.
 
-The current observation and these attributes belong to the current fiber. In a new thread, give the parent explicitly
-with `parent.observe("name") { ... }`, and call `propagate_attributes` again.
+### Threads and jobs
+
+The current observation and these attributes belong to the current fiber. `bind_context` takes them to another thread,
+also of a pool. Without it, what the thread does is in a trace of its own, without the user and the session:
+
+```ruby
+threads = questions.map do |question|
+  Thread.new(&RubyLangfuse.bind_context { RubyLangfuse.observe("answer") { answer(question) } })
+end
+threads.each(&:join)
+```
+
+For a background job, pass the Hash of `propagation_headers` as an argument, and use `continue_trace` in the job, as
+[between services](#several-services).
 
 ### Trace ids
 
@@ -147,7 +175,8 @@ caller says, also about the user.
 config.mask = ->(value) { value.is_a?(String) ? value.gsub(/\d{16}/, "[card]") : value }
 ```
 
-It does not see error messages, or what is given to `propagate_attributes`.
+It also receives the backtrace of an exception. It does not see error messages, what is given to `propagate_attributes`,
+or the spans that other libraries create, as the anthropic gem and RubyLLM.
 
 ### Images, audio and files
 
@@ -183,7 +212,8 @@ warn "Some data was lost" unless RubyLangfuse.flush(timeout: 10)
 The timeout is in seconds, for traces, scores and media together. `RubyLangfuse.shutdown` does the same and stops the client.
 
 When the server answers that a request is too large (413), its spans are sent again in smaller ones. A span that is too
-large on its own is lost, and its name and size are logged.
+large on its own is sent again with each text cut to 100,000 characters. This is logged, and `flush` returns `false`. If
+that is still too large, the span is lost, and its name and size are logged.
 
 What could not be sent is logged to `logger`. OpenTelemetry also logs its own errors, to standard output by default. That
 logger is shared by the whole process, so the gem does not change it:
@@ -293,8 +323,13 @@ openai.chat.completions.create(model: "my-model", messages: [{ role: "user", con
 
 `chat.completions`, `responses` and `embeddings` of this client are recorded with their input, output, model and token
 usage, also when streamed. A stream is recorded once it was read to its end or closed. OpenAI only tells the usage of a
-streamed chat completion with `stream_options: { include_usage: true }`. `chat.completions.run_tools` is not recorded.
-Call `trace_openai` again after `RubyLangfuse.configure`.
+streamed chat completion with `stream_options: { include_usage: true }`. The metadata has the id of the response, the
+finish reason, the response format and the like. An answer that was cut, as by the limit of tokens, has the level
+`WARNING`.
+
+`chat.completions.run_tools` is an `agent` observation, with a generation for each round and a `tool` observation for
+each call of a tool. Other endpoints, as images, audio and moderations, are not recorded: use `observe` for them. Call
+`trace_openai` again after `RubyLangfuse.configure`.
 
 ### Anthropic
 
@@ -305,6 +340,9 @@ anthropic = Anthropic::Client.new(
   open_telemetry: { tracer_provider: RubyLangfuse.tracer_provider, traces: { content_mode: :content } }
 )
 ```
+
+Without `content_mode: :content`, the messages are not recorded. That gem cuts the content of a span at 750,000 bytes,
+which `max_content_bytes` in `traces` changes.
 
 ### RubyLLM
 
@@ -327,7 +365,8 @@ OpenTelemetry::SDK.configure
 RubyLangfuse.configure { |config| config.tracer_provider = OpenTelemetry.tracer_provider }
 ```
 
-Only the spans of this gem and the ones with `gen_ai.*` attributes go to Langfuse. `should_export_span` changes that:
+Only the spans of this gem and of RubyLLM, and the ones with `gen_ai.*` attributes, go to Langfuse.
+`should_export_span` changes that:
 
 ```ruby
 config.should_export_span = ->(span) { span.instrumentation_scope.name.start_with?("my_app") }

@@ -40,11 +40,13 @@ module RubyLangfuse
     attr_accessor :prompt_cache_ttl
     # @return [Logger]
     attr_accessor :logger
+    # @return [Boolean] whether the result of the block of {Client#observe} becomes the output of its observation
+    attr_accessor :capture_output
     # @return [#call, nil] receives each input, output and metadata, and returns what to send in its place
     attr_accessor :mask
     # @return [#call, nil] receives a span that ended, and returns whether to send it to Langfuse. It matters with
-    #   {tracer_provider}, where spans of other libraries arrive too. By default, the spans of this gem and the ones
-    #   with gen_ai.* attributes are sent.
+    #   {tracer_provider}, where spans of other libraries arrive too. By default, the spans of this gem and of RubyLLM,
+    #   and the ones with gen_ai.* attributes, are sent.
     attr_accessor :should_export_span
     # @return [OpenTelemetry::SDK::Trace::TracerProvider, nil] the provider to create spans with, to also send the spans
     #   of other OpenTelemetry libraries. By default the client has a provider for itself.
@@ -66,6 +68,7 @@ module RubyLangfuse
       @timeout = number("LANGFUSE_TIMEOUT", 5.0)
       @flush_at = number("LANGFUSE_FLUSH_AT", 512).to_i
       @flush_interval = number("LANGFUSE_FLUSH_INTERVAL", 5.0)
+      @capture_output = false
       @prompt_cache_ttl = number("LANGFUSE_PROMPT_CACHE_DEFAULT_TTL_SECONDS", 60.0)
       @logger = Logger.new($stderr, level: Logger::WARN, progname: "ruby_langfuse")
     end

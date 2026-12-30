@@ -11,9 +11,13 @@ module RubyLangfuse
       module Accumulators
         # The chunks of chat completions.
         class Chat
+          # Of the response, and not of a choice.
+          FIELDS = %i[id model usage service_tier system_fingerprint].freeze
+
           def initialize
             @messages = {}
-            @model = @usage = nil
+            @finish_reasons = {}
+            @fields = {}
           end
 
           # @return [Boolean] whether the event holds a part of the answer, to tell when the first one arrived
@@ -28,15 +32,16 @@ module RubyLangfuse
           #   the others repeat what is in it
           def add(event)
             chunk = chunk_of(event)
-            @model = chunk[:model] || @model
-            @usage = chunk[:usage] || @usage
+            @fields.merge!(chunk.slice(*FIELDS).compact)
             chunk[:choices].to_a.each { |choice| add_choice(Operations.fields(choice)) }
           end
 
           # @return [Hash] with the keys of a chat completion
           def response
-            choices = @messages.sort.map { |_, message| { message: finished(message) } }
-            { model: @model, usage: @usage, choices: }
+            choices = @messages.sort.map do |index, message|
+              { message: finished(message), finish_reason: @finish_reasons[index] }
+            end
+            { **@fields, choices: }
           end
 
           private
@@ -52,12 +57,20 @@ module RubyLangfuse
           end
 
           def add_choice(choice)
-            message = (@messages[choice[:index] || 0] ||= { role: "assistant" })
+            index = choice[:index] || 0
+            message = (@messages[index] ||= { role: "assistant" })
+            @finish_reasons[index] = choice[:finish_reason] if choice[:finish_reason]
             delta = Operations.fields(choice[:delta])
             message[:role] = delta[:role] if delta[:role]
-            append(message, :content, delta[:content])
-            append(message, :refusal, delta[:refusal])
+            add_texts(message, delta)
             delta[:tool_calls].to_a.each { |call| add_tool_call(message, Operations.fields(call)) }
+          end
+
+          # The reasoning is not of OpenAI, but of servers that are compatible with it, and need not be a text.
+          def add_texts(message, delta)
+            %i[content refusal reasoning_content reasoning].each do |key|
+              append(message, key, delta[key]) if delta[key].is_a?(String)
+            end
           end
 
           # The first delta of a call has its id and name, and the next ones more of its arguments.

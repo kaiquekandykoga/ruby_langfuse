@@ -9,15 +9,25 @@ module RubyLangfuse
   # {Client#start_observation} create it.
   class Observation
     TYPES = %w[span generation event embedding agent tool chain retriever guardrail evaluator].freeze
+    CONTEXT_KEY = OpenTelemetry::Context.create_key("langfuse.observation")
+    private_constant :CONTEXT_KEY
+
+    # @api private
+    # @return [Observation, nil] see {Client#current_observation}
+    def self.current
+      OpenTelemetry::Context.current.value(CONTEXT_KEY)
+    end
 
     # @return [OpenTelemetry::Trace::Span]
     attr_reader :span
 
     # @api private
-    def initialize(client, span, metadata: nil)
+    def initialize(client, span, metadata: nil, output: nil)
       @client = client
       @span = span
       @metadata = metadata
+      # The output is whatever the application has, which may be a BasicObject: no method is called on it.
+      @has_output = !nil.equal?(output)
     end
 
     # @return [String] 32 hexadecimal digits
@@ -50,11 +60,20 @@ module RubyLangfuse
     # @return [self]
     def update(metadata: nil, **fields)
       @metadata = @metadata.is_a?(Hash) && metadata.is_a?(Hash) ? @metadata.merge(metadata) : metadata || @metadata
+      @has_output ||= !nil.equal?(fields[:output])
       media = []
       attributes = @client.build_attributes(media, **fields, metadata: metadata && @metadata)
       span.add_attributes(attributes) unless attributes.empty?
       @client.queue_media(media, span)
       self
+    end
+
+    # Makes the result of the block of the observation its output, unless it has one already. An observation says
+    # nothing as an output: it is what {#update} returns, so often the last value of a block.
+    #
+    # @api private
+    def capture(result)
+      update(output: result) unless @has_output || Observation === result # rubocop:disable Style/CaseEquality
     end
 
     # Marks the observation as failed.
@@ -87,7 +106,9 @@ module RubyLangfuse
 
     # Makes this the current observation during the block, so that new ones are created inside of it.
     def activate
-      OpenTelemetry::Trace.with_span(span) { yield }
+      OpenTelemetry::Trace.with_span(span) do
+        OpenTelemetry::Context.with_value(CONTEXT_KEY, self) { yield }
+      end
     end
 
     # Scores this observation.

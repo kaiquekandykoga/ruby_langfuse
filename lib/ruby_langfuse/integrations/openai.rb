@@ -2,6 +2,7 @@
 
 require_relative "openai/accumulators"
 require_relative "openai/call"
+require_relative "openai/tool_runner"
 
 module RubyLangfuse
   module Integrations
@@ -20,6 +21,15 @@ module RubyLangfuse
 
         def stream(params)
           Call.trace_stream(@ruby_langfuse, Operations::Chat, params) { super }
+        end
+
+        def run_tools(**params)
+          ToolRunnerCall.trace(@ruby_langfuse, params) { |traced| super(**traced) }
+        end
+
+        # What run_tools calls for each of its rounds.
+        def create_for_tool_runner(params)
+          Call.trace(@ruby_langfuse, Operations::Chat, params) { super }
         end
       end
 

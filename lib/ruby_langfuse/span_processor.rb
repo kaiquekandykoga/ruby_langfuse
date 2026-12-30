@@ -6,6 +6,7 @@ require "opentelemetry/exporter/otlp"
 require_relative "attributes"
 require_relative "baggage"
 require_relative "delivery"
+require_relative "enriching_exporter"
 require_relative "propagation"
 require_relative "splitting_exporter"
 require_relative "version"
@@ -15,17 +16,20 @@ module RubyLangfuse
   # TracerProvider, to send only the spans of other OpenTelemetry libraries.
   class SpanProcessor < OpenTelemetry::SDK::Trace::Export::BatchSpanProcessor
     TRACER_NAME = "langfuse-sdk"
+    # Not all of the spans of RubyLLM have gen_ai.* attributes, as the ones of code execution.
+    RUBY_LLM_TRACER_NAME = "ruby_llm"
     EXPORT_PATH = "/api/public/otel/v1/traces"
     MAX_QUEUE_SIZE = 2048
 
     DEFAULT_FILTER = lambda do |span|
-      span.instrumentation_scope.name == TRACER_NAME ||
+      [TRACER_NAME, RUBY_LLM_TRACER_NAME].include?(span.instrumentation_scope.name) ||
         span.attributes.any? { |name, _| name.start_with?("gen_ai.") }
     end
 
     # @param config [Configuration]
     def initialize(config)
       @logger = config.logger
+      @mask = config.mask
       @filter = config.should_export_span || DEFAULT_FILTER
       @defaults = { Attributes::ENVIRONMENT => config.environment, Attributes::RELEASE => config.release }.compact
       @delivery = Delivery.new(logger: config.logger)
@@ -33,7 +37,7 @@ module RubyLangfuse
       @exported_ids_mutex = Mutex.new
       @shut_down = false
       super(
-        config.span_exporter || exporter(config),
+        enriching(config.span_exporter || exporter(config)),
         schedule_delay: config.flush_interval * 1000.0,
         max_export_batch_size: config.flush_at,
         max_queue_size: [MAX_QUEUE_SIZE, config.flush_at].max,
@@ -109,6 +113,15 @@ module RubyLangfuse
     rescue StandardError => e
       @logger.error("should_export_span failed, so the span #{span.name.inspect} is not sent: #{e.message}")
       false
+    end
+
+    # The superclass cannot tell that a wrapped exporter is not one.
+    def enriching(exporter)
+      unless OpenTelemetry::Common::Utilities.valid_exporter?(exporter)
+        raise ArgumentError, "exporter #{exporter.inspect} does not appear to be a valid exporter"
+      end
+
+      EnrichingExporter.new(exporter, logger: @logger, mask: @mask)
     end
 
     def exporter(config)

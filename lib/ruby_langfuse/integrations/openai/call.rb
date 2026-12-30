@@ -57,6 +57,7 @@ module RubyLangfuse
         end
 
         def fail_with(exception)
+          @failed = true
           @observation.fail(exception)
         end
 
@@ -81,6 +82,8 @@ module RubyLangfuse
             @observation.update(input: @operation.input(params), model: params[:model],
                                 model_parameters: Operations.model_parameters(params))
           end
+          # On its own, as the input is recorded even when this fails.
+          safely { @observation.update(metadata: Operations.request_metadata(Operations.fields(params))) }
         end
 
         # One part that cannot be read does not lose the others.
@@ -88,7 +91,15 @@ module RubyLangfuse
           data = safely { Operations.fields(response) } || {}
           safely { @observation.update(output: @operation.output(data), model: data[:model]) }
           safely { @observation.update(usage_details: Usage.details(Operations.fields(data[:usage]))) }
+          safely { @observation.update(metadata: @operation.metadata(data)) }
+          safely { record_cut(data) }
           safely { record_failure(data) }
+        end
+
+        # A request that failed stays an error.
+        def record_cut(data)
+          message = @operation.cut(data)
+          @observation.update(level: "WARNING", status_message: message) if message && !@failed
         end
 
         # A response can fail without an exception, as at the end of a stream.
