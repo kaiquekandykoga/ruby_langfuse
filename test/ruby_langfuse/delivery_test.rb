@@ -38,6 +38,30 @@ class DeliveryTest < Test::Unit::TestCase
     assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, limit
   end
 
+  # Stubs a server that refuses requests of more bytes than the limit, before compression.
+  #
+  # @return [Array<String>] the names of the spans that it accepts
+  def stub_limit(limit)
+    accepted = []
+    stub_request(:post, TRACES_URL).to_return do |request|
+      body = Zlib.gunzip(request.body)
+      next { status: 413 } if body.bytesize > limit
+
+      accepted.concat(span_names(body))
+      { status: 200 }
+    end
+    accepted
+  end
+
+  def span_names(body)
+    request = Opentelemetry::Proto::Collector::Trace::V1::ExportTraceServiceRequest.decode(body)
+    request.resource_spans.flat_map(&:scope_spans).flat_map(&:spans).map(&:name)
+  end
+
+  def create_events(client, *names, size: 1000)
+    names.each { |name| client.create_event(name, input: "x" * size) }
+  end
+
   def score(client)
     client.create_score(name: "a", value: 1, trace_id: "t")
   end
@@ -149,6 +173,73 @@ class DeliveryTest < Test::Unit::TestCase
     client.create_event("a")
     assert_false client.flush
     assert_include @log.string, "1 spans were not sent: export-failure (401)"
+  end
+
+  def test_sends_a_batch_that_is_too_large_in_smaller_requests
+    accepted = stub_limit(3000)
+    client = new_client(span_exporter: nil)
+    create_events(client, "a", "b", "c", "d", "e")
+
+    assert_true client.flush
+    assert_equal %w[a b c d e], accepted
+    assert_not_include @log.string, "not sent"
+  end
+
+  def test_tells_once_about_a_span_that_is_too_large_and_sends_the_others
+    accepted = stub_limit(3000)
+    client = new_client(span_exporter: nil)
+    create_events(client, "a", "b")
+    create_events(client, "huge", size: 5000)
+    create_events(client, "c", "d")
+
+    assert_false client.flush
+    assert_true client.flush
+    assert_equal %w[a b c d], accepted
+    assert_match(/1 spans were not sent: "huge" is larger than the server accepts \(413\), with \d{4} bytes before/,
+                 @log.string)
+    assert_equal 1, @log.string.scan("spans were not sent").size
+  end
+
+  def test_tells_how_many_spans_were_lost_when_a_half_fails_for_another_reason
+    accepted = []
+    stub_request(:post, TRACES_URL).to_return do |request|
+      names = span_names(Zlib.gunzip(request.body))
+      next { status: 413 } if names.size > 2
+      next { status: 500 } if names.include?("c")
+
+      accepted.concat(names)
+      { status: 200 }
+    end
+    client = new_client(span_exporter: nil)
+    create_events(client, "a", "b", "c", "d", "e", "f", "g", "h")
+
+    assert_false client.flush
+    assert_equal %w[a b], accepted
+    assert_include @log.string, "6 spans were not sent: export-failure (500)"
+    assert_equal 1, @log.string.scan("spans were not sent").size
+  end
+
+  def test_sends_the_later_batches_after_a_span_that_is_too_large
+    accepted = stub_limit(3000)
+    client = new_client(span_exporter: nil, flush_at: 2)
+    create_events(client, "huge", size: 5000)
+    create_events(client, "a", "b", "c", "d", "e")
+
+    assert_false client.flush
+    assert_equal %w[a b c d e], accepted.sort
+  end
+
+  def test_the_timeout_includes_the_requests_of_a_split_batch
+    stub_request(:post, TRACES_URL).to_return do
+      sleep 0.3
+      { status: 413 }
+    end
+    client = new_client(span_exporter: nil)
+    create_events(client, "a", "b", "c", "d")
+
+    assert_false client.flush(timeout: 0.2)
+    wait_until { @log.string.include?("4 spans were not sent: export-failure (timeout)") }
+    assert_requested :post, TRACES_URL, times: 1
   end
 
   def test_does_not_wait_in_a_fork_for_the_spans_of_the_parent

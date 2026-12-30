@@ -7,6 +7,7 @@ require_relative "attributes"
 require_relative "baggage"
 require_relative "delivery"
 require_relative "propagation"
+require_relative "splitting_exporter"
 require_relative "version"
 
 module RubyLangfuse
@@ -111,7 +112,8 @@ module RubyLangfuse
     end
 
     def exporter(config)
-      OpenTelemetry::Exporter::OTLP::Exporter.new(
+      SplittingExporter.new(
+        delivery: @delivery,
         endpoint: "#{config.base_url.chomp("/")}#{EXPORT_PATH}",
         headers: {
           "Authorization" => "Basic #{["#{config.public_key}:#{config.secret_key}"].pack("m0")}",
@@ -122,8 +124,7 @@ module RubyLangfuse
           "x-langfuse-ingestion-version" => "4"
         },
         compression: "gzip",
-        timeout: config.timeout,
-        metrics_reporter: @delivery
+        timeout: config.timeout
       )
     end
   end
